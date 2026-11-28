@@ -1994,6 +1994,34 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
       await t.shot('linux-restart');
     },
   },
+  {
+    name: 'flatpak-publish', group: 'General', title: 'The Flatpak repository’s publish tool: the .flatpakref, the upload order, and caching',
+    route: 'home',
+    async run(t) {
+      const fp = require(path.resolve(__dirname, '..', 'flatpak-publish.js'));
+      const asc = '-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEaAAAABYJKwYBBAHaRw8BAQdA\nAAAA\n=abcd\n-----END PGP PUBLIC KEY BLOCK-----\n';
+      t.check('The key in the .flatpakref is the armor’s body in base64, without the checksum', fp.armorToBase64(asc) === 'mDMEaAAAABYJKwYBBAHaRw8BAQdAAAAA');
+      const ref = fp.refFile({ url: 'https://flatpak.encyclopedia2000.com/', gpgKey: 'KEY' });
+      t.check('The .flatpakref: our app, the stable branch, our repository, the runtime from Flathub, and the key',
+        /^\[Flatpak Ref\]\n/.test(ref) && /\nName=com\.encyclopedia2000\.Encyclopedia2000\n/.test(ref) && /\nBranch=stable\n/.test(ref)
+        && /\nUrl=https:\/\/flatpak\.encyclopedia2000\.com\/\n/.test(ref) && /\nRuntimeRepo=https:\/\/dl\.flathub\.org\/repo\/flathub\.flatpakrepo\n/.test(ref)
+        && /\nGPGKey=KEY\n/.test(ref) && /\nIsRuntime=false\n/.test(ref));
+      t.check('The .flatpakrepo names the repository and its key', /^\[Flatpak Repo\]\n/.test(fp.repoFile({ url: 'u', gpgKey: 'K' })) && /\nGPGKey=K\n/.test(fp.repoFile({ url: 'u', gpgKey: 'K' })));
+      const files = ['summary', 'summary.sig', 'config', 'refs/heads/app/x/stable', 'objects/ab/cd.filez', 'objects/ef/01.commit', 'deltas/aa/bb/superblock',
+        'delta-indexes/xx.index', 'summaries/1.gz', 'summary.idx', 'summary.idx.sig', 'tmp/cache/x', 'state/y', 'encyclopedia-2000.flatpakref'];
+      const plan = fp.uploadPlan(files, new Set(['objects/ab/cd.filez']));
+      const at = (k) => plan.indexOf(k);
+      t.check('Objects and deltas first (ones already uploaded skipped); refs and config next; the summary files last',
+        at('objects/ab/cd.filez') < 0 && at('objects/ef/01.commit') < at('config') && at('deltas/aa/bb/superblock') < at('refs/heads/app/x/stable')
+        && at('refs/heads/app/x/stable') < at('summaries/1.gz') && at('summaries/1.gz') < at('summary.idx') && at('summary.idx') < at('summary')
+        && plan[plan.length - 1] === 'summary.sig' && at('tmp/cache/x') < 0 && at('state/y') < 0 && at('encyclopedia-2000.flatpakref') >= 0, plan.join(', '));
+      t.check('Caching: objects and deltas forever; the summary, refs and the .flatpakref for a minute',
+        /immutable/.test(fp.cacheControl('objects/ab/cd.filez')) && /immutable/.test(fp.cacheControl('deltas/a/b'))
+        && fp.cacheControl('summary') === 'public, max-age=60' && fp.cacheControl('refs/heads/x') === 'public, max-age=60'
+        && fp.contentType('encyclopedia-2000.flatpakref') === 'application/vnd.flatpak.ref');
+      t.check('Windows paths go to WSL as /mnt/<drive>/…', fp.toWsl('C:\\Users\\Scott\\x.deb') === '/mnt/c/Users/Scott/x.deb');
+    },
+  },
 
   // ---------- macOS ----------
   {

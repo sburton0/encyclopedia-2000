@@ -74,9 +74,9 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
-    <release version="0.6.1" date="2026-11-22">
+    <release version="0.6.2" date="2026-11-27">
       <description>
-        <p>The first version on Flathub. It updates with your other apps.</p>
+        <p>The first version as a Flatpak. It updates with your other apps. Also in 0.6.2: full screen, using a Wikipedia file you already have for Offline mode, the option of your desktop's own title bar, and the complete English Wikipedia library searchable again.</p>
       </description>
     </release>
   </releases>

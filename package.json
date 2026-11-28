@@ -27,7 +27,8 @@
     "release:mac": "electron-builder --mac --publish always",
     "dist:linux": "electron-builder --linux --publish never",
     "release:linux": "electron-builder --linux --publish always",
-    "apt:publish": "node tools/apt-publish.js"
+    "apt:publish": "node tools/apt-publish.js",
+    "flatpak:publish": "node tools/flatpak-publish.js"
   },
   "devDependencies": {
     "axe-core": "4.10.2",
