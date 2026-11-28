@@ -4,6 +4,9 @@
 ID=com.encyclopedia2000.Encyclopedia2000
 U=$(id -u)
 export DISPLAY=:0 XAUTHORITY="$HOME/.Xauthority" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$U/bus" XDG_RUNTIME_DIR="/run/user/$U"
+# A Wayland desktop (Fedora): the app draws there.
+# (Electron picks Wayland from XDG_SESSION_TYPE, which over SSH is "tty"; on the desktop itself it is "wayland".)
+[ -S /run/user/$U/wayland-0 ] && export WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=wayland
 D=$HOME/.var/app/$ID/lab
 if [ "$1" = start ]; then
   flatpak kill $ID 2>/dev/null; sleep 1

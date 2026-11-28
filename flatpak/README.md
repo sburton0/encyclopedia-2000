@@ -1,4 +1,21 @@
-# The Flatpak (Flathub)
+# The Flatpak
+
+Published from our own repository, **flatpak.encyclopedia2000.com** (a Cloudflare R2 bucket), for Fedora, Arch,
+openSUSE, and any Linux with Flatpak. People install it from the website's `.flatpakref`, which adds the repository
+(signed with the Flatpak key, CF2B63A46B0708BB138B12ED1D273F38DAD50A1F, public half in build/linux/flatpak-key.asc)
+and gets the runtime from Flathub.
+
+## At each release (after apt:publish)
+
+1. In the metainfo, add a `<release version="…" date="…">` at the top of `<releases>` (the tool stops without it).
+2. In a PowerShell window, the R2 values at the prompts (as for apt:publish), then
+   `npm run flatpak:publish -- dist/Encyclopedia-2000-<version>-linux-amd64.deb`. It builds in WSL, signs (gpg asks
+   for the Flatpak key's passphrase), checks, and uploads. The repository's history is kept in WSL at
+   `~/e2k-flatpak/repo`; don't delete it (the tool refuses to start over while the live repository has releases).
+3. Tests: `bash tools/lab/flatpak/repo-test.sh <release .deb> <newer test .deb>` on the Mint mini, and on the Fedora
+   VM with `LAB=e2klab@<its IP> URL=http://127.0.0.1:8090/` (both 8 checks).
+
+# Flathub (on hold)
 
 App id `com.encyclopedia2000.Encyclopedia2000`. The manifest repackages the released .deb on Flathub's Electron base
 app; the app sees `FLATPAK_ID` and leaves updates to Flatpak (`system-update.js`): Check for Updates says updates come
@@ -8,7 +25,7 @@ from the computer, and when Flatpak installs a newer version while the app is op
 Files: the manifest (`.yml`), the launcher (`encyclopedia-2000.sh`, through zypak), the desktop file, and the AppStream
 metainfo (Flathub's page: description, screenshots from encyclopedia2000.com/images, releases).
 
-## At each release
+## At each release (Flathub)
 
 1. In the manifest, set the .deb's `url` to the new release and its `sha256` (`sha256sum` of the .deb).
 2. In the metainfo, add a `<release version="…" date="…">` at the top of `<releases>`.

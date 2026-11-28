@@ -9,8 +9,10 @@
 #    to the repository; Flatpak updates it while it's open; the app says "was installed".
 set -uo pipefail
 REL=$1; NEW=$2
-LAB=e2k@192.168.1.216; IP=192.168.1.216; URL=http://$IP:8090/
-SSH=(ssh -i ~/.ssh/e2k-lab -o BatchMode=yes $LAB)
+# Another machine: LAB=user@host, and URL=http://127.0.0.1:8090/ to serve the repository on that machine itself (the
+# Fedora VM: LAB=e2klab@172.19.209.171 URL=http://127.0.0.1:8090/).
+LAB=${LAB:-e2k@192.168.1.216}; URL=${URL:-http://192.168.1.216:8090/}
+SSH=(ssh -i ~/.ssh/e2k-lab -o BatchMode=yes -o StrictHostKeyChecking=accept-new $LAB)
 cd "$(dirname "$0")/../../.."
 ID=com.encyclopedia2000.Encyclopedia2000
 pass=0; fail=0
