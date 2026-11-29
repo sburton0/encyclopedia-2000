@@ -32,6 +32,13 @@ open(f, "w").write(s)
 EOF
 
 mkdir -p "$REPO"
+# The real key: gpg asks for the passphrase now, in this terminal, and gpg-agent keeps it for the signing below (which
+# runs in the background with its output in a log, where gpg couldn't ask: "Inappropriate ioctl for device").
+if [ -z "$GPGHOME" ]; then
+  export GPG_TTY=$(tty)
+  echo "Signing key: enter the Flatpak key's passphrase if gpg asks."
+  echo unlock | gpg --local-user "$KEY" --clearsign > /dev/null || { echo "gpg couldn't unlock the Flatpak key."; exit 1; }
+fi
 cd "$WORK"
 flatpak-builder --user --force-clean --disable-rofiles-fuse --default-branch=stable --repo="$REPO" "${GPG[@]}" \
   --subject="Encyclopedia 2000 $VERSION" build "$ID.yml" > build.log 2>&1 || { tail -20 build.log; exit 1; }
