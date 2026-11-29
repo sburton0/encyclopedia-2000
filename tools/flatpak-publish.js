@@ -12,6 +12,8 @@
 //    runtime from Flathub) and encyclopedia-2000.flatpakrepo (the repository alone) into it.
 // 3. Uploads what's new: objects and deltas first (they never change), the summary and refs last, so nobody sees a
 //    summary pointing at something that isn't there yet. Then checks what the world sees.
+// 4. Attaches the .flatpakref to the version's GitHub release (gh), so the Releases page offers the Flatpak too. It's
+//    the same small file as the website's: it installs from our repository, and the app updates from there.
 // Uploading needs the bucket's API token, from Scott's password manager, in his own terminal (as for apt:publish):
 //   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY   (and R2_FLATPAK_BUCKET, default encyclopedia2000-flatpak)
 const fs = require('fs');
@@ -82,6 +84,13 @@ async function put(cred, key, body) {
       if (attempt >= 3) throw new Error(`Upload of ${key} failed: ${e.message}`);
     }
   }
+}
+
+// ---- GitHub -----------------------------------------------------------------------------------------------------------
+// The release's tag, from the .deb's name: Encyclopedia-2000-0.6.2-beta-linux-amd64.deb → v0.6.2-beta.
+function releaseTag(deb) {
+  const m = /Encyclopedia-2000-(\d+\.\d+(?:\.\d+)?(?:-[a-z0-9.]+)?)-linux-amd64\.deb$/i.exec(path.basename(deb));
+  return m ? `v${m[1]}` : null;
 }
 
 // ---- WSL ----------------------------------------------------------------------------------------------------------------
@@ -167,7 +176,13 @@ async function main() {
   const live = await request('GET', `${SITE}summary?check=${Date.now()}`, {});
   const same = live.status === 200 && live.body.equals(fs.readFileSync(path.join(repoWin, 'summary')));
   console.log(same ? `${SITE} is serving the new release.` : `Uploaded, but ${SITE} answered HTTP ${live.status} with something else (it may take a minute).`);
+
+  // The .flatpakref on the GitHub release too (replacing one already there).
+  const tag = releaseTag(deb);
+  const gh = tag && spawnSync('gh', ['release', 'upload', tag, path.join(repoWin, 'encyclopedia-2000.flatpakref'), '--clobber'], { cwd: REPO, encoding: 'utf8' });
+  if (gh && gh.status === 0) console.log(`Attached encyclopedia-2000.flatpakref to GitHub's ${tag} release.`);
+  else console.log(`Couldn't attach the .flatpakref to the GitHub release${tag ? ` ${tag}` : ''}: ${(gh && (gh.stderr || gh.stdout) || 'no version in the .deb’s name').trim()}. Attach it by hand: gh release upload <tag> ${path.join(repoWin, 'encyclopedia-2000.flatpakref')} --clobber`);
 }
 
 if (require.main === module) main().catch((e) => { console.error(e.message || e); process.exit(1); });
-module.exports = { armorToBase64, refFile, repoFile, uploadPlan, cacheControl, contentType, toWsl };
+module.exports = { armorToBase64, refFile, repoFile, uploadPlan, cacheControl, contentType, toWsl, releaseTag };

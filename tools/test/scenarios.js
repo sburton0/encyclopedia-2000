@@ -1995,7 +1995,7 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
     },
   },
   {
-    name: 'flatpak-publish', group: 'General', title: 'The Flatpak repository’s publish tool: the .flatpakref, the upload order, and caching',
+    name: 'flatpak-publish', group: 'General', title: 'The Flatpak repository’s publish tool: the .flatpakref, the upload order, caching, and the GitHub release',
     route: 'home',
     async run(t) {
       const fp = require(path.resolve(__dirname, '..', 'flatpak-publish.js'));
@@ -2020,6 +2020,9 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
         && fp.cacheControl('summary') === 'public, max-age=60' && fp.cacheControl('refs/heads/x') === 'public, max-age=60'
         && fp.contentType('encyclopedia-2000.flatpakref') === 'application/vnd.flatpak.ref');
       t.check('Windows paths go to WSL as /mnt/<drive>/…', fp.toWsl('C:\\Users\\Scott\\x.deb') === '/mnt/c/Users/Scott/x.deb');
+      t.check('The .flatpakref goes on the GitHub release named by the .deb (v0.6.2-beta); a .deb without a version gets none',
+        fp.releaseTag('dist\\Encyclopedia-2000-0.6.2-beta-linux-amd64.deb') === 'v0.6.2-beta' && fp.releaseTag('/x/Encyclopedia-2000-0.7-linux-amd64.deb') === 'v0.7'
+        && fp.releaseTag('other.deb') === null, String(fp.releaseTag('dist\\Encyclopedia-2000-0.6.2-beta-linux-amd64.deb')));
     },
   },
 
