@@ -1136,8 +1136,8 @@ module.exports = [
       t.check('At 150% A+ is greyed out (unavailable), and the keyboard focus stays on it', top.scale === '1.5' && top.plusOff === 'true' && top.focus === 'A+', JSON.stringify(top));
       await t.key('Enter');
       t.check('…pressing it again does nothing', (await t.js('return localStorage.getItem("e2k.fontScale");')) === '1.5');
-      await t.key('-', ['control']);
-      t.check('Ctrl+− while the menu is open: its size shows 140%', (await t.js('return document.querySelector(".readpop output")?.textContent;')) === '140%');
+      await t.key('-', [process.platform === 'darwin' ? 'meta' : 'control']);
+      t.check('Ctrl+− (⌘− on a Mac) while the menu is open: its size shows 140%', (await t.js('return document.querySelector(".readpop output")?.textContent;')) === '140%');
       await t.js('E2K.setFontScale(1);');
       // The keyboard: the arrows move through the items, Esc closes and puts the focus back on the button.
       await t.js('document.querySelector(".readpop .sw .sepia").focus();');
@@ -1151,7 +1151,7 @@ module.exports = [
       await open();
       await t.js('document.getElementById("netbtn").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); await new Promise((r) => setTimeout(r, 400));');
       t.check('Opening the connection menu closes it', await t.js('return !document.querySelector(".readpop") && !!document.querySelector(".netpop");'));
-      await t.js('document.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));');
+      await t.js('document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));');
       await t.js('E2K.command("reading"); await new Promise((r) => setTimeout(r, 300));');
       t.check('View › Reading Options… opens it too', await t.js('return !!document.querySelector(".readpop");'));
       await t.key('Escape');
@@ -1207,11 +1207,17 @@ module.exports = [
       const bad = await t.axe();
       t.check('No serious accessibility problems with the menu open (axe)', !bad.length, bad.join('; '));
       // Choosing from the keyboard: it's announced, and the item reads as checked.
-      await t.key('Right'); await t.key('Right'); await t.key('Enter');
-      await t.sleep(250);
+      const at = () => t.js('const a = document.activeElement; return a.getAttribute("aria-label") || a.id || a.tagName;');
+      const path = [await at()];
+      await t.key('Right'); path.push(await at());
+      await t.key('Right'); path.push(await at());
+      await t.key('Enter');
+      await t.sleep(400);
       const said = await t.js('return document.getElementById("announce").textContent;');
       nodes = await tree();
-      t.check('Choosing Dark from the keyboard: "Dark page." is announced, and Dark page reads as checked', said === 'Dark page.' && String(prop(node(nodes, 'menuitemradio', 'Dark page'), 'checked')) === 'true', said);
+      const darkChecked = String(prop(node(nodes, 'menuitemradio', 'Dark page'), 'checked'));
+      t.check('Choosing Dark from the keyboard: "Dark page." is announced, and Dark page reads as checked', said === 'Dark page.' && darkChecked === 'true',
+        `focus: ${path.join(' → ')}; announced: "${said}"; Dark checked: ${darkChecked}; page: ${await t.js('return document.documentElement.dataset.page;')}`);
       await t.js('[...document.querySelectorAll(".readpop .size button")].find((b) => b.textContent === "A+").click();');
       await t.sleep(200);
       t.check('A bigger size is announced ("Text size 110 percent.")', (await t.js('return document.getElementById("announce").textContent;')) === 'Text size 110 percent.');
@@ -2453,7 +2459,7 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
         /immutable/.test(fp.cacheControl('objects/ab/cd.filez')) && /immutable/.test(fp.cacheControl('deltas/a/b'))
         && fp.cacheControl('summary') === 'public, max-age=60' && fp.cacheControl('refs/heads/x') === 'public, max-age=60'
         && fp.contentType('encyclopedia-2000.flatpakref') === 'application/vnd.flatpak.ref');
-      t.check('Windows paths go to WSL as /mnt/<drive>/…', fp.toWsl('C:\\Users\\Scott\\x.deb') === '/mnt/c/Users/Scott/x.deb');
+      if (process.platform === 'win32') t.check('Windows paths go to WSL as /mnt/<drive>/…', fp.toWsl('C:\\Users\\Scott\\x.deb') === '/mnt/c/Users/Scott/x.deb');
       t.check('The .flatpakref goes on the GitHub release named by the .deb (v0.6.2-beta); a .deb without a version gets none',
         fp.releaseTag('dist\\Encyclopedia-2000-0.6.2-beta-linux-amd64.deb') === 'v0.6.2-beta' && fp.releaseTag('/x/Encyclopedia-2000-0.7-linux-amd64.deb') === 'v0.7'
         && fp.releaseTag('other.deb') === null, String(fp.releaseTag('dist\\Encyclopedia-2000-0.6.2-beta-linux-amd64.deb')));

@@ -68,7 +68,7 @@ E2KParts['overlays'] = (A) => {
 
   // Every dialog can be moved by its title bar, and always keeps the title bar on screen.
   document.addEventListener('mousedown', (e) => {
-    const bar = e.button === 0 && e.target.closest('.dialog .dt');
+    const bar = e.button === 0 && e.target.closest?.('.dialog .dt');
     if (!bar) return;
     e.preventDefault();
     const box = bar.parentElement;
