@@ -1,0 +1,173 @@
+/* Reading options (0.6.3): the page color (Light, Sepia, Dark) and the third article font, chosen from the status bar's
+   Aa Reading menu (src/parts/reading.js) or Options › Reading. :root[data-page] is set by app.js (applyPrefs).
+   Only the pages you read change color: the themes' bands, rails, toolbar, and status bar stay as they are.
+   Printing always uses a white page (every color rule here is screen-only). */
+
+/* ---------- the third font: Atkinson Hyperlegible Next (SIL Open Font License, fonts/AtkinsonHyperlegibleNext-LICENSE.txt) ---------- */
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 200 800; src: url("fonts/AtkinsonHyperlegibleNext.woff2") format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 200 800; font-style: italic; src: url("fonts/AtkinsonHyperlegibleNext-Italic.woff2") format("woff2"); }
+:root[data-font="hyper"] { --read-font: "Atkinson Hyperlegible Next", "Segoe UI", Tahoma, sans-serif; }
+.options .osample[data-font="hyper"] { font-family: "Atkinson Hyperlegible Next", "Segoe UI", sans-serif; }
+
+/* ---------- the status bar button and its menu ---------- */
+.statusbar .rdbtn { cursor: default; padding: 0 9px 2px 8px; }
+.statusbar .rdbtn:hover { background: rgba(255, 255, 255, .06); }
+.statusbar .rdbtn.open { background: rgba(245, 166, 35, .16); box-shadow: inset 0 0 0 1px var(--orange); }
+.statusbar .rdbtn:focus-visible { outline: 1px dotted currentColor; outline-offset: -3px; }
+.aa { font: 600 12.5px Georgia, "Times New Roman", serif; color: #fff; letter-spacing: -.3px; }
+.aa i { font: 600 10.5px "Segoe UI"; font-style: normal; }
+.statusbar .rdbtn .caret { margin-left: 4px; }
+[data-theme="classic"] .statusbar .rdbtn .aa, [data-theme="disc"] .statusbar .rdbtn .aa { color: #000; }
+[data-theme="classic"] .statusbar .rdbtn.open { background: #000080; color: #fff; box-shadow: none; }
+[data-theme="classic"] .statusbar .rdbtn.open .aa { color: #fff; }
+/* The narrowest windows (980 pixels is the smallest): the clock gives way, so the rest still fits. */
+@media (max-width: 1060px) { .statusbar #clock { display: none; } .statusbar #netbtn { border-right: 0; } }
+
+.readpop { position: fixed; z-index: 200; width: 316px; padding: 6px 6px 4px; background: linear-gradient(var(--ink-2), var(--ink-0)); border: 1px solid var(--ink-3);
+           box-shadow: 0 10px 30px rgba(0, 0, 0, .6); font: 12.5px "Segoe UI"; color: #dbe5f7; }
+.readpop .hd { padding: 4px 8px 6px; font: 600 10.5px "Segoe UI"; letter-spacing: 1.5px; text-transform: uppercase; color: #8f9dbd; }
+.readpop .grp { padding: 2px 8px 8px; }
+.readpop .lbl { margin: 2px 0 6px; color: #9fb0cf; font-size: 11.5px; }
+.readpop hr { margin: 4px 6px 5px; border: 0; border-top: 1px solid var(--ink-3); }
+.readpop .mi:focus { outline: none; }
+.readpop .mi:focus-visible { box-shadow: inset 0 0 0 1px var(--orange); }
+/* Page: three swatches, each in its own colors */
+.readpop .sw { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.readpop .sw .mi { padding: 0; border: 0; background: none; color: #dbe5f7; font: 11.5px "Segoe UI"; text-align: center; }
+.readpop .sw .chip { display: grid; place-items: center; height: 42px; margin-bottom: 4px; border: 1px solid rgba(255, 255, 255, .25); font: 19px Georgia, serif; }
+.readpop .sw .light .chip { background: #fbfcfe; color: #1c1c1c; }
+.readpop .sw .sepia .chip { background: #f4ead5; color: #43341f; }
+.readpop .sw .dark .chip { background: #1b1f27; color: #d9dde5; }
+.readpop .sw .mi:hover .chip { border-color: var(--gold); }
+.readpop .sw .mi.on .chip { border-color: var(--orange); box-shadow: 0 0 0 2px var(--orange); }
+.readpop .sw .mi.on { color: #fff; font-weight: 600; }
+.readpop .sw .mi:focus-visible { box-shadow: none; }
+.readpop .sw .mi:focus-visible .chip { outline: 1px dotted #fff; outline-offset: 3px; }
+.readpop .auto { margin: 6px 0 0; color: #9fb0cf; font-size: 11px; line-height: 1.35; }
+/* Font: radio rows, each name in its own font */
+.readpop .it { display: flex; gap: 10px; align-items: center; padding: 5px 8px; margin: 0 -8px; }
+.readpop .it:hover, .readpop .it:focus { background: rgba(245, 166, 35, .14); }
+.readpop .rb { width: 11px; height: 11px; border-radius: 50%; border: 1px solid #8f9dbd; flex: none; }
+.readpop .it.on .rb { border-color: var(--orange); background: radial-gradient(circle, var(--orange) 0 45%, transparent 50%); }
+.readpop .it b { display: block; font-weight: 400; font-size: 15px; color: #fff; line-height: 1.2; }
+.readpop .it .s { display: block; color: #9fb0cf; font-size: 11px; line-height: 1.3; }
+.readpop .f-serif b { font-family: Georgia, "Times New Roman", serif; }
+.readpop .f-sans b { font-family: "Segoe UI", Tahoma, sans-serif; }
+.readpop .f-hyper b { font-family: "Atkinson Hyperlegible Next", sans-serif; }
+/* Text size */
+.readpop .size { display: flex; align-items: center; gap: 6px; }
+.readpop .size button { height: 26px; min-width: 34px; padding: 0 8px; background: rgba(255, 255, 255, .06); border: 1px solid var(--ink-3); color: #fff; font: 600 13px Georgia, serif; }
+.readpop .size button:hover:not([aria-disabled="true"]) { border-color: var(--orange); }
+.readpop .size button[aria-disabled="true"] { opacity: .4; }
+.readpop .size button.sm { font-size: 11px; }
+.readpop .size button.reset { margin-left: auto; font: 11.5px "Segoe UI"; color: #c9d2e3; }
+.readpop .size output { min-width: 46px; text-align: center; font: 600 12.5px "Segoe UI"; color: #fff; }
+.readpop .lnk { display: flex; align-items: center; gap: 8px; padding: 7px 8px; color: #fff; }
+.readpop .lnk:hover, .readpop .lnk:focus { background: rgba(245, 166, 35, .14); }
+.readpop .lnk .k { margin-left: auto; color: #8f9dbd; font-size: 11.5px; }
+
+/* "Aa Reading" drawn as it looks in the status bar, inside text (What's New). */
+.sbchip { display: inline-flex; align-items: center; gap: 6px; margin: 0 1px; padding: 1px 8px 2px; vertical-align: 1px; background: #000; border: 1px solid #3a4050;
+          color: #9aa3b5; font: 12px "Segoe UI"; line-height: 1.2; white-space: nowrap; }
+.sbchip .caret { margin-left: -2px; }
+.wnpics figcaption span.sbchip { display: inline-flex; margin-top: 0; color: #9aa3b5; font-size: 12px; line-height: 1.2; }
+
+@media screen {
+  /* ---------- Sepia ---------- */
+  :root[data-page="sepia"] .content { background: #f4ead5; }
+  :root[data-page="sepia"] .text, :root[data-page="sepia"] .tl-item .tx, :root[data-page="sepia"] .potd .desc { color: #3b2e1d; }
+  :root[data-page="sepia"] .text h2 { color: #5b3d1c; border-bottom-color: #d9c9a6; }
+  :root[data-page="sepia"] .text h3, :root[data-page="sepia"] .text h4 { color: #6b4a26; }
+  :root[data-page="sepia"] .text .lede::first-letter { color: #5b3d1c; }
+  :root[data-page="sepia"] .text a { color: #1f4f8a; border-bottom-color: rgba(31, 79, 138, .45); }
+  :root[data-page="sepia"] .text figure, :root[data-page="sepia"] .text .tmulti, :root[data-page="sepia"] .media .frame,
+  :root[data-page="sepia"] .facts, :root[data-page="sepia"] .card { background: #fbf5e7; border-color: #d9c9a6; }
+  :root[data-page="sepia"] .text th { background: #eadcbd; }
+  :root[data-page="sepia"] .text th, :root[data-page="sepia"] .text td { border-color: #d6c4a0; }
+  :root[data-page="sepia"] .text figcaption, :root[data-page="sepia"] .media .cap, :root[data-page="sepia"] .text .tmulti,
+  :root[data-page="sepia"] .text .hatnote, :root[data-page="sepia"] .text [role="note"], :root[data-page="sepia"] .card .b p, :root[data-page="sepia"] .res p { color: #5a4a35; }
+  :root[data-page="sepia"] .facts { color: #3b2e1d; }
+  :root[data-page="sepia"] .facts .r span:first-child { color: #6d5a40; }
+  :root[data-page="sepia"] .res, :root[data-page="sepia"] .tl-item, :root[data-page="sepia"] .myart .mrow, :root[data-page="sepia"] .myart .mhead { border-bottom-color: #e2d4b6; }
+  :root[data-page="sepia"] .res:hover, :root[data-page="sepia"] .tl-item:hover, :root[data-page="sepia"] .myart .mrow:hover { background: #efe3c8; }
+  :root[data-page="sepia"] .tl-item.nolink:hover { background: none; }
+  :root[data-page="sepia"] .res p strong { background: #f0d9a0; }
+  :root[data-page="sepia"] .potd figure, :root[data-page="sepia"] .gcard, :root[data-page="sepia"] .myart .mwelcome { background: #fbf5e7; border-color: #d9c9a6; }
+  :root[data-page="sepia"] .myart .msel { background: #efe3c8; border-color: #d9c9a6; }
+  :root[data-page="sepia"] .myart .mrow.sel { background: #eadcbd; }
+  :root[data-page="sepia"] .content::-webkit-scrollbar-track { background: #e9dcc0; border-left-color: #d9c9a6; }
+  :root[data-page="sepia"] .content::-webkit-scrollbar-thumb { border-color: #e9dcc0; }
+
+  /* ---------- Dark: blue-gray, or warm charcoal for Library and Sunset (the --dk-* colors) ---------- */
+  :root[data-page="dark"] {
+    --dk-page: #1b1f27; --dk-box: #232833; --dk-line: #3a4252; --dk-line2: #2f3644; --dk-th: #262c38; --dk-track: #151920;
+    --dk-text: #d9dde5; --dk-soft: #aab3c2; --dk-mute: #9aa5b8; --dk-h2: #b3c8f0; --dk-h3: #a3b8e0; --dk-link: #8fb4ff;
+  }
+  :root[data-page="dark"][data-theme="library"], :root[data-page="dark"][data-theme="sunset"] {
+    --dk-page: #1f1a15; --dk-box: #29221b; --dk-line: #46392b; --dk-line2: #3a3025; --dk-th: #2e261e; --dk-track: #17130f;
+    --dk-text: #e4dccf; --dk-soft: #bdb2a2; --dk-mute: #a99d8c; --dk-h2: #e9c58e; --dk-h3: #dcb880; --dk-link: #9fc0f5;
+  }
+  :root[data-page="dark"] .content { background: var(--dk-page); }
+  :root[data-page="dark"] .text, :root[data-page="dark"] .tl-item .tx, :root[data-page="dark"] .potd .desc { color: var(--dk-text); }
+  :root[data-page="dark"] .text h2 { color: var(--dk-h2); border-bottom-color: var(--dk-line); }
+  :root[data-page="dark"] .text h3, :root[data-page="dark"] .text h4 { color: var(--dk-h3); }
+  :root[data-page="dark"] .text .lede::first-letter { color: var(--dk-h2); }
+  :root[data-page="dark"] .text a { color: var(--dk-link); border-bottom-color: color-mix(in srgb, var(--dk-link) 40%, transparent); }
+  :root[data-page="dark"] .text a:hover { color: #ffc46b; border-bottom-color: #ffc46b; }
+  :root[data-page="dark"] .text figure, :root[data-page="dark"] .text .tmulti, :root[data-page="dark"] .media .frame,
+  :root[data-page="dark"] .facts, :root[data-page="dark"] .card { background: var(--dk-box); border-color: var(--dk-line); }
+  :root[data-page="dark"] .text figcaption, :root[data-page="dark"] .media .cap, :root[data-page="dark"] .text .tmulti,
+  :root[data-page="dark"] .card .b p, :root[data-page="dark"] .res p { color: var(--dk-soft); }
+  :root[data-page="dark"] .facts { color: var(--dk-text); }
+  :root[data-page="dark"] .facts .r span:first-child, :root[data-page="dark"] .text .hatnote, :root[data-page="dark"] .text [role="note"] { color: var(--dk-mute); }
+  :root[data-page="dark"] .facts .r { border-color: var(--dk-line2); }
+  :root[data-page="dark"] .text th { background: var(--dk-th); }
+  :root[data-page="dark"] .text th, :root[data-page="dark"] .text td { border-color: var(--dk-line); }
+  :root[data-page="dark"] .text blockquote { color: var(--dk-soft); }
+  :root[data-page="dark"] .content::-webkit-scrollbar-track { background: var(--dk-track); border-left-color: var(--dk-line2); }
+  :root[data-page="dark"] .content::-webkit-scrollbar-thumb { border-color: var(--dk-track); }
+  /* The other pages on the same page: search results, Browse's cards, On This Day, Picture of the Day, Activities,
+     and My Articles. Headings and links get the page's light blue; boxes and rows its box and line colors. */
+  :root[data-page="dark"] .res, :root[data-page="dark"] .tl-item, :root[data-page="dark"] .myart .mrow { border-bottom-color: var(--dk-line2); }
+  :root[data-page="dark"] .res:hover, :root[data-page="dark"] .tl-item:hover, :root[data-page="dark"] .myart .mrow:hover { background: color-mix(in srgb, var(--dk-box) 70%, #fff 6%); }
+  :root[data-page="dark"] .tl-item.nolink:hover { background: none; }
+  :root[data-page="dark"] .res b, :root[data-page="dark"] .card .b b, :root[data-page="dark"] .gcard .gb b, :root[data-page="dark"] .potd .eyebrow,
+  :root[data-page="dark"] .myart .mhead b, :root[data-page="dark"] .myart .mwelcome h2 { color: var(--dk-h2); }
+  :root[data-page="dark"] .res span, :root[data-page="dark"] .card .b span, :root[data-page="dark"] .gcard .gprog, :root[data-page="dark"] .potd .credit,
+  :root[data-page="dark"] .tl-item.nolink .tx, :root[data-page="dark"] .myart .mhead, :root[data-page="dark"] .myart .mrow .md, :root[data-page="dark"] .myart .mrow .mwhere,
+  :root[data-page="dark"] .myart .mrow .mtime, :root[data-page="dark"] .myart .mrow .msize { color: var(--dk-mute); }
+  :root[data-page="dark"] .res p strong { background: rgba(245, 166, 35, .28); color: #fff; }
+  :root[data-page="dark"] .res .th, :root[data-page="dark"] .tl-item .th, :root[data-page="dark"] .myart .mrow .th { background-color: var(--dk-th); border-color: var(--dk-line); }
+  :root[data-page="dark"] .res .th.ph { background: linear-gradient(160deg, var(--dk-box), var(--dk-th)); color: var(--dk-mute); }
+  :root[data-page="dark"] .tl-item .tx small, :root[data-page="dark"] .myart .mrow .mlink { color: var(--dk-link); }
+  :root[data-page="dark"] .card.ghost { background: linear-gradient(90deg, var(--dk-box), var(--dk-th), var(--dk-box)); background-size: 200% 100%; }
+  :root[data-page="dark"] .potd figure, :root[data-page="dark"] .gcard, :root[data-page="dark"] .myart .mwelcome { background: var(--dk-box); border-color: var(--dk-line); }
+  :root[data-page="dark"] .gcard .gb p, :root[data-page="dark"] .myart .mwelcome p { color: var(--dk-soft); }
+  :root[data-page="dark"] .myart .mwelcome .how { color: var(--dk-text); }
+  :root[data-page="dark"] .myart .mhead { border-bottom-color: var(--dk-line); }
+  :root[data-page="dark"] .myart .msel { background: var(--dk-th); border-color: var(--dk-line); }
+  :root[data-page="dark"] .myart .msel b { color: var(--dk-text); }
+  :root[data-page="dark"] .myart .mrow.sel { background: color-mix(in srgb, var(--dk-link) 16%, var(--dk-page)); }
+  :root[data-page="dark"] .myart .mrow.folder.drop { background: rgba(232, 179, 61, .16); }
+  :root[data-page="dark"] .myart .mrow .th.fold { background: #3a321f; border-color: #5a4a26; }
+  :root[data-page="dark"] .myart .mrow button.mark:hover, :root[data-page="dark"] .myart .mrow .rx:hover { background: var(--dk-th); border-color: var(--dk-line); }
+  /* Find in Article's highlights: dark text on a stronger yellow, so a match stands out and stays readable. */
+  :root[data-page="dark"] mark.fh { background: rgba(255, 210, 122, .85); color: #1a1000; }
+  /* Pictures: photos are unchanged. Drawings with a transparent background (diagrams, maps, chemical structures) get a
+     light card behind them, so their black lines stay visible; behind a photo it can't be seen. Math formulas are MathML,
+     drawn as text, so they're light already; where one is a picture instead (an offline library's), it's turned light. */
+  :root[data-page="dark"] .text img, :root[data-page="dark"] .media .frame img { background: #f3f3ef; }
+  :root[data-page="dark"] .text .mwe-math-element img, :root[data-page="dark"] .text img.mwe-math-fallback-image-inline,
+  :root[data-page="dark"] .text img.mwe-math-fallback-image-display { background: none; filter: invert(.86) hue-rotate(180deg); }
+  /* Wikipedia's own colors (colored table cells, infobox headers, highlighted text) are light colors made for a white
+     page. reading.js gives each a dark color of the same hue (--dk-bg) and dark text a light one (--dk-fg). */
+  :root[data-page="dark"] .text [data-dk~="bg"] { background-color: var(--dk-bg) !important; }
+  :root[data-page="dark"] .text [data-dk~="fg"] { color: var(--dk-fg) !important; }
+  /* A light color that means something (a swatch, a Tube line's Yellow) keeps its own color, with dark links on it
+     (its text is made readable in reading.js). */
+  :root[data-page="dark"] .text [data-dk~="keep"] a:not([data-dk~="fg"]) { color: #0b3a8c !important; border-bottom-color: rgba(11, 58, 140, .5) !important; }
+}
+
+/* Options › Reading: the sample paragraph shows the page color too. */
+.options .osample[data-page="sepia"] { background: #f4ead5; color: #3b2e1d; border-color: #d9c9a6; }
+.options .osample[data-page="dark"] { background: #1b1f27; color: #d9dde5; border-color: #3a4252; }

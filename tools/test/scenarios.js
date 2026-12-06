@@ -1019,6 +1019,362 @@ module.exports = [
     },
   },
   {
+    name: 'reading-menu', group: 'Reading', title: 'Reading options: the status bar menu (page, font, text size), remembered',
+    route: 'article/Moon',
+    async run(t) {
+      await t.waitFor('document.querySelector(".content.article .text p")', 30000);
+      await t.sleep(1500);
+      const btn = await t.js('const b = document.getElementById("rdbtn"); return b && { text: b.innerText.replace(/\\s+/g, " "), popup: b.getAttribute("aria-haspopup"), left: b.nextElementSibling?.id };');
+      t.check('Aa Reading is in the status bar, left of the connection button, as a menu button', btn && /Aa ?Reading/.test(btn.text) && btn.popup === 'menu' && btn.left === 'netbtn', JSON.stringify(btn));
+      const open = () => t.js('document.getElementById("rdbtn").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); await new Promise((r) => setTimeout(r, 300));');
+      await open();
+      const m = await t.js(`const p = document.querySelector('.readpop'); return p && { swatches: [...p.querySelectorAll('.sw .mi')].map((x) => x.lastChild.textContent), on: p.querySelector('.sw .mi.on')?.lastChild.textContent,
+        fonts: [...p.querySelectorAll('.it b')].map((x) => x.textContent), focus: document.activeElement === p.querySelector('.sw .mi.on'), expanded: document.getElementById('rdbtn').getAttribute('aria-expanded'),
+        above: p.getBoundingClientRect().bottom <= document.querySelector('.statusbar').getBoundingClientRect().top, size: p.querySelector('output').textContent };`);
+      t.check('The menu opens above the status bar: Light, Sepia, Dark; three fonts; the text size', m && m.swatches.join() === 'Light,Sepia,Dark' && m.fonts.join() === 'Classic serif,Clean sans-serif,Easy to read' && m.size === '100%' && m.above, JSON.stringify(m));
+      t.check('Light is chosen, and has the focus (for the keyboard and screen readers)', m && m.on === 'Light' && m.focus && m.expanded === 'true', JSON.stringify(m));
+      await t.shot('menu');
+      const look = () => t.js(`const c = getComputedStyle(document.querySelector('.content.article')), x = getComputedStyle(document.querySelector('.content.article .text'));
+        return { page: document.documentElement.dataset.page, bg: c.backgroundColor, text: x.color, font: x.fontFamily, saved: localStorage.getItem('e2k.readingPage'), band: getComputedStyle(document.querySelector('.band')).backgroundImage.slice(0, 20),
+          open: !!document.querySelector('.readpop'), on: document.querySelector('.readpop .sw .mi.on')?.lastChild.textContent };`);
+      const band = (await look()).band;
+      await t.js('document.querySelector(".readpop .sw .dark").click();');
+      let l = await look();
+      t.check('Dark: the page turns dark with light text, at once, and the menu stays open on Dark', l.page === 'dark' && l.bg === 'rgb(27, 31, 39)' && l.text === 'rgb(217, 221, 229)' && l.open && l.on === 'Dark', JSON.stringify(l));
+      t.check('…and the theme (the title band) doesn\'t change', l.band === band, l.band);
+      await t.sleep(200);
+      t.check('…and it\'s announced', /Dark page/.test(await t.js('return document.getElementById("announce").textContent;')));
+      await t.shot('dark');
+      await t.js('document.querySelector(".readpop .sw .sepia").click();');
+      l = await look();
+      t.check('Sepia: a warm page with dark brown text', l.page === 'sepia' && l.bg === 'rgb(244, 234, 213)' && l.text === 'rgb(59, 46, 29)' && l.saved === '"sepia"', JSON.stringify(l));
+      await t.js('document.querySelector(".readpop .f-hyper").click(); await document.fonts.ready;');
+      l = await look();
+      const loaded = await t.js('return document.fonts.check(\'16px "Atkinson Hyperlegible Next"\');');
+      t.check('Easy to read: the article is in Atkinson Hyperlegible, bundled with the app', /Atkinson Hyperlegible Next/.test(l.font) && loaded && (await t.js('return document.documentElement.dataset.font;')) === 'hyper', l.font);
+      await t.js('[...document.querySelectorAll(".readpop .size button")].find((b) => b.textContent === "A+").click();');
+      const bigger = await t.js('return { scale: localStorage.getItem("e2k.fontScale"), out: document.querySelector(".readpop output").textContent, fs: getComputedStyle(document.documentElement).getPropertyValue("--fs").trim() };');
+      t.check('A+ makes the text larger (110%), as Ctrl+= does', bigger.scale === '1.1' && bigger.out === '110%' && bigger.fs === '1.1', JSON.stringify(bigger));
+      await t.js('document.querySelector(".readpop .size .reset").click();');
+      t.check('Reset goes back to 100% (and is then greyed out)', await t.js('return localStorage.getItem("e2k.fontScale") === "1" && document.querySelector(".readpop .size .reset").getAttribute("aria-disabled") === "true";'));
+      // At 150%, A+ is greyed out; pressed from the keyboard, the focus moves on to a button that still works.
+      await t.js('E2K.setFontScale(1.4); [...document.querySelectorAll(".readpop .size button")].find((b) => b.textContent === "A+").focus();');
+      await t.key('Enter');
+      const top = await t.js('const a = document.activeElement; return { scale: localStorage.getItem("e2k.fontScale"), plusOff: [...document.querySelectorAll(".readpop .size button")].find((b) => b.textContent === "A+").getAttribute("aria-disabled"), focus: a.closest(".readpop") ? a.textContent : "lost" };');
+      t.check('At 150% A+ is greyed out (unavailable), and the keyboard focus stays on it', top.scale === '1.5' && top.plusOff === 'true' && top.focus === 'A+', JSON.stringify(top));
+      await t.key('Enter');
+      t.check('…pressing it again does nothing', (await t.js('return localStorage.getItem("e2k.fontScale");')) === '1.5');
+      await t.key('-', ['control']);
+      t.check('Ctrl+− while the menu is open: its size shows 140%', (await t.js('return document.querySelector(".readpop output")?.textContent;')) === '140%');
+      await t.js('E2K.setFontScale(1);');
+      // The keyboard: the arrows move through the items, Esc closes and puts the focus back on the button.
+      await t.js('document.querySelector(".readpop .sw .sepia").focus();');
+      await t.key('Right');
+      const f1 = await t.js('return document.activeElement.classList.contains("dark");');
+      await t.key('Down');
+      const f2 = await t.js('return document.activeElement.classList.contains("f-serif");');
+      t.check('Arrow keys move along the swatches and down to the fonts', f1 && f2, `${f1} ${f2}`);
+      await t.key('Escape');
+      t.check('Esc closes the menu and the focus returns to Aa Reading', await t.js('return !document.querySelector(".readpop") && document.activeElement.id === "rdbtn" && document.getElementById("rdbtn").getAttribute("aria-expanded") === "false";'));
+      await open();
+      await t.js('document.getElementById("netbtn").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); await new Promise((r) => setTimeout(r, 400));');
+      t.check('Opening the connection menu closes it', await t.js('return !document.querySelector(".readpop") && !!document.querySelector(".netpop");'));
+      await t.js('document.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));');
+      await t.js('E2K.command("reading"); await new Promise((r) => setTimeout(r, 300));');
+      t.check('View › Reading Options… opens it too', await t.js('return !!document.querySelector(".readpop");'));
+      await t.key('Escape');
+      t.win.webContents.reload();
+      await t.waitFor('document.querySelector(".content.article .text p")', 30000);
+      l = await look();
+      t.check('After a restart: still Sepia, in Atkinson Hyperlegible', l.page === 'sepia' && /Atkinson/.test(l.font), JSON.stringify(l));
+      // The narrowest window (980 pixels): the clock gives way, and everything else still fits.
+      t.win.setSize(980, 700); await t.sleep(700);
+      const narrow = await t.js('const v = (q) => { const e = document.querySelector(q); return !!e && getComputedStyle(e).display !== "none" && e.getBoundingClientRect().width > 0; }; const sb = document.querySelector(".statusbar"); return { clock: v("#clock"), aa: v("#rdbtn .aa"), word: v("#rdbtn .word"), net: Math.round(document.getElementById("netbtn").getBoundingClientRect().right), w: innerWidth, fits: sb.scrollWidth <= sb.clientWidth };');
+      t.check('The narrowest window: the clock gives way; Aa Reading and the connection button still fit', !narrow.clock && narrow.aa && narrow.word && narrow.net <= narrow.w && narrow.fits, JSON.stringify(narrow));
+      await t.shot('narrow');
+      t.win.setSize(1260, 900); await t.sleep(400);
+      await t.js('localStorage.removeItem("e2k.readingPage"); localStorage.removeItem("e2k.articleFont"); E2K.applyPrefs();');
+    },
+  },
+  {
+    name: 'reading-a11y', group: 'Reading', title: 'Reading options for screen readers: names, roles, states, and announcements',
+    route: 'article/Moon',
+    async run(t) {
+      await t.waitFor('document.querySelector(".content.article .text p")', 30000);
+      await t.sleep(1000);
+      const d = t.win.webContents.debugger;
+      if (!d.isAttached()) d.attach('1.3');
+      await d.sendCommand('Accessibility.enable');
+      // What a screen reader gets: Chromium's accessibility tree (roles, names, states), not the page's markup.
+      const tree = async () => (await d.sendCommand('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored);
+      const prop = (n, k) => n.properties?.find((p) => p.name === k)?.value?.value;
+      const node = (nodes, role, name) => nodes.find((n) => n.role?.value === role && (name instanceof RegExp ? name.test(n.name?.value || '') : n.name?.value === name));
+      let nodes = await tree();
+      const button = node(nodes, 'button', 'Reading options');
+      t.check('The status bar button is "Reading options, button, menu, collapsed" (not "A a Reading triangle")', button && prop(button, 'hasPopup') === 'menu' && prop(button, 'expanded') === false,
+        JSON.stringify(button && { name: button.name.value, hasPopup: prop(button, 'hasPopup'), expanded: prop(button, 'expanded') }));
+      await t.js('document.getElementById("rdbtn").focus();');
+      await t.key('Enter');
+      await t.sleep(300);
+      nodes = await tree();
+      const menu = node(nodes, 'menu', 'Reading options');
+      const radios = nodes.filter((n) => n.role?.value === 'menuitemradio').map((n) => `${n.name.value}:${prop(n, 'checked')}`);
+      t.check('Enter opens it: a menu named "Reading options"', !!menu && (await t.js('return document.getElementById("rdbtn").getAttribute("aria-expanded");')) === 'true');
+      t.check('Pages and fonts are radio menu items with their names, and the chosen ones are checked', radios.includes('Light page:true') && radios.includes('Dark page:false')
+        && radios.some((r) => /^Easy to read, Atkinson Hyperlegible.*:false$/.test(r)) && radios.some((r) => /^Classic serif, Georgia:true$/.test(r)), radios.join(' | '));
+      const groups = nodes.filter((n) => n.role?.value === 'group').map((n) => n.name?.value);
+      t.check('They\'re in groups named Page, Font, and Text size', ['Page', 'Font', 'Text size'].every((g) => groups.includes(g)), groups.join(', '));
+      const items = nodes.filter((n) => n.role?.value === 'menuitem').map((n) => n.name.value);
+      t.check('The size buttons and the Options link are menu items with clear names', items.includes('Normal text size') && items.some((i) => /^Larger text/.test(i)) && items.some((i) => /^Smaller text/.test(i)) && items.includes('More reading options…'), items.join(' | '));
+      const reset = node(nodes, 'menuitem', 'Normal text size');
+      t.check('At the normal size, Reset is read as unavailable (and is still there to find)', reset && prop(reset, 'disabled') === true, JSON.stringify(reset?.properties));
+      const loose = nodes.filter((n) => n.role?.value === 'StaticText' && ['Reading options', 'Page', 'Font', 'Text size', '100%'].includes(n.name?.value)).map((n) => n.name.value);
+      t.check('The visible headings aren\'t read a second time', !loose.length, loose.join(', '));
+      const focused = await t.js('return document.activeElement.getAttribute("aria-label");');
+      t.check('The focus starts on the chosen page (Light page)', focused === 'Light page', focused);
+      const bad = await t.axe();
+      t.check('No serious accessibility problems with the menu open (axe)', !bad.length, bad.join('; '));
+      // Choosing from the keyboard: it's announced, and the item reads as checked.
+      await t.key('Right'); await t.key('Right'); await t.key('Enter');
+      await t.sleep(250);
+      const said = await t.js('return document.getElementById("announce").textContent;');
+      nodes = await tree();
+      t.check('Choosing Dark from the keyboard: "Dark page." is announced, and Dark page reads as checked', said === 'Dark page.' && String(prop(node(nodes, 'menuitemradio', 'Dark page'), 'checked')) === 'true', said);
+      await t.js('[...document.querySelectorAll(".readpop .size button")].find((b) => b.textContent === "A+").click();');
+      await t.sleep(200);
+      t.check('A bigger size is announced ("Text size 110 percent.")', (await t.js('return document.getElementById("announce").textContent;')) === 'Text size 110 percent.');
+      await t.key('Escape');
+      // Automatic: the note is the Page group's description.
+      await t.js('localStorage.setItem("e2k.readingPage", "\\"auto\\""); E2K.applyPrefs(); document.getElementById("rdbtn").focus();');
+      await t.key('Enter'); await t.sleep(300);
+      nodes = await tree();
+      const page = nodes.find((n) => n.role?.value === 'group' && n.name?.value === 'Page');
+      t.check('With Automatic, the Page group\'s description says so', page && /Automatic/.test(page.description?.value || ''), page?.description?.value);
+      await t.key('Escape');
+      t.check('Esc puts the focus back on the button', (await t.js('return document.activeElement.id;')) === 'rdbtn');
+      await t.js('localStorage.removeItem("e2k.readingPage"); E2K.setFontScale(1); E2K.applyPrefs();');
+      await d.sendCommand('Accessibility.disable');
+    },
+  },
+  {
+    name: 'reading-dark-article', group: 'Reading', title: 'Dark pages: Wikipedia\'s own colors, pictures, math, and printing',
+    route: 'article/Periodic table',
+    async run(t) {
+      await t.waitFor('document.querySelector(".content.article .text table")', 30000);
+      await t.sleep(2000);
+      // A colored cell, as it is on the light page.
+      const before = await t.js(`const td = [...document.querySelectorAll('.content.article .text table td')].find((c) => { const m = /rgb\\((\\d+), (\\d+), (\\d+)\\)$/.exec(getComputedStyle(c).backgroundColor); return m && c.textContent.trim() && +m[1] + +m[2] + +m[3] > 480 && +m[1] + +m[2] + +m[3] < 740; });
+        td.id = 'probe'; return getComputedStyle(td).backgroundColor;`);
+      await t.js('localStorage.setItem("e2k.readingPage", "\\"dark\\""); E2K.applyPrefs(); await new Promise((r) => setTimeout(r, 500));');
+      const dark = await t.js(`const td = document.getElementById('probe'), m = /rgb\\((\\d+), (\\d+), (\\d+)\\)/.exec(getComputedStyle(td).backgroundColor);
+        return { bg: getComputedStyle(td).backgroundColor, sum: +m[1] + +m[2] + +m[3], text: getComputedStyle(td).color, marked: document.querySelectorAll('.content.article [data-dk~="bg"]').length };`);
+      t.check('Colored cells become dark colors (the same hues), and many are done', dark.sum < 300 && dark.marked > 50, `${before} → ${dark.bg}; ${dark.marked} recolored`);
+      t.check('…with light text in them', /rgb\((1[5-9]\d|2\d\d)/.test(dark.text), dark.text);
+      await t.shot('dark-table');
+      const card = await t.js('const i = [...document.querySelectorAll(".content.article .text img")].find((x) => x.offsetParent); return getComputedStyle(i).backgroundColor;');
+      t.check('Pictures have a light card behind them (for transparent drawings)', card === 'rgb(243, 243, 239)', card);
+      await t.js('localStorage.setItem("e2k.readingPage", "\\"light\\""); E2K.applyPrefs(); await new Promise((r) => setTimeout(r, 300));');
+      t.check('Back to Light: the cell has its own color again', (await t.js('return getComputedStyle(document.getElementById("probe")).backgroundColor;')) === before);
+      // Printing a dark page: white paper, dark text.
+      await t.js('localStorage.setItem("e2k.readingPage", "\\"dark\\""); E2K.applyPrefs();');
+      const d = t.win.webContents.debugger;
+      if (!d.isAttached()) d.attach('1.3');
+      await d.sendCommand('Emulation.setEmulatedMedia', { media: 'print' });
+      await t.sleep(400);
+      const print = await t.js('return { bg: getComputedStyle(document.querySelector(".content.article")).backgroundColor, text: getComputedStyle(document.querySelector(".content.article .text p")).color, cell: getComputedStyle(document.getElementById("probe")).backgroundColor };');
+      t.check('Printed, a dark page is on white with dark text, and the cells keep their own colors', print.bg === 'rgb(255, 255, 255)' && print.text === 'rgb(28, 28, 28)' && print.cell === before, JSON.stringify(print));
+      await d.sendCommand('Emulation.setEmulatedMedia', { media: '' });
+      // Find in Article on a dark page: matches have dark text on yellow.
+      await t.command('Find in Article…', 'f');
+      await t.waitFor('document.querySelector(".findbar input")', 4000);
+      await t.js('const i = document.querySelector(".findbar input"); i.value = "element"; i.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 600));');
+      const mark = await t.js('const m = document.querySelector("mark.fh:not(.cur)") || document.querySelector("mark.fh"); return m && { text: getComputedStyle(m).color, bg: getComputedStyle(m).backgroundColor };');
+      t.check('Find in Article\'s matches have dark text on yellow on a dark page', mark && mark.text === 'rgb(26, 16, 0)', JSON.stringify(mark));
+      await t.key('Escape');
+      await t.js('E2K.go(E2K.route("article", "Pythagorean theorem"));');
+      // Formulas are MathML, drawn as text: on a dark page they're light like the words around them.
+      const mathOk = await t.waitFor('document.querySelector(".content.article .text math")', 30000);
+      await t.sleep(800);
+      const math = mathOk ? await t.js('return getComputedStyle(document.querySelector(".content.article .text math")).color;') : 'no math found';
+      t.check('Math formulas are light on a dark page', math === 'rgb(217, 221, 229)', math);
+      // Colors that mean something keep their colors: a Tube line's Yellow, and Web colors' empty swatches.
+      const kept = async (title, find) => {
+        await t.js(`localStorage.setItem("e2k.readingPage", "\\"light\\""); E2K.applyPrefs(); E2K.go(E2K.route("article", ${JSON.stringify(title)}));`);
+        await t.waitFor(`(${find}) && !document.querySelector('.content.article .loading')`, 30000);
+        await t.sleep(800);
+        const light = await t.js(`const e = ${find}; e.id = 'kept'; return getComputedStyle(e).backgroundColor;`);
+        await t.js('localStorage.setItem("e2k.readingPage", "\\"dark\\""); E2K.applyPrefs(); await new Promise((r) => setTimeout(r, 400));');
+        const dark = await t.js('const e = document.getElementById("kept"); return { bg: getComputedStyle(e).backgroundColor, text: getComputedStyle(e).color };');
+        return { light, ...dark };
+      };
+      const tube = await kept('London Underground', `[...document.querySelectorAll('.content.article .text td')].find((c) => c.textContent.trim() === 'Yellow')`);
+      t.check('London Underground: the Circle line\'s Yellow stays yellow, with dark text', tube.bg === tube.light && tube.text === 'rgb(17, 17, 17)', JSON.stringify(tube));
+      const swatch = await kept('Web colors', `[...document.querySelectorAll('.content.article .text th, .content.article .text td')].find((c) => !c.textContent.trim() && getComputedStyle(c).backgroundColor === 'rgb(255, 255, 255)')`);
+      t.check('Web colors: the White swatch stays white', swatch.bg === swatch.light && swatch.bg === 'rgb(255, 255, 255)', JSON.stringify(swatch));
+      await t.js('localStorage.removeItem("e2k.readingPage"); E2K.applyPrefs();');
+    },
+  },
+  {
+    name: 'reading-auto', group: 'Reading', title: 'Automatic page: follows the computer\'s dark mode, and changes with it',
+    route: 'article/Moon',
+    async run(t) {
+      await t.waitFor('document.querySelector(".content.article .text p")', 30000);
+      const d = t.win.webContents.debugger;
+      if (!d.isAttached()) d.attach('1.3');
+      const scheme = (v) => d.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: v }] });
+      await scheme('light');
+      await t.js('localStorage.setItem("e2k.readingPage", "\\"auto\\""); E2K.applyPrefs();');
+      await t.sleep(300);
+      t.check('Automatic, with the computer in light mode: a light page', (await t.js('return document.documentElement.dataset.page;')) === 'light');
+      await scheme('dark'); await t.sleep(500);
+      t.check('The computer switches to dark mode: the page turns dark by itself', (await t.js('return document.documentElement.dataset.page;')) === 'dark');
+      await t.js('document.getElementById("rdbtn").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); await new Promise((r) => setTimeout(r, 300));');
+      const menu = await t.js('const p = document.querySelector(".readpop"); return { on: p.querySelectorAll(".sw .mi.on").length, note: p.querySelector(".auto")?.textContent || "" };');
+      t.check('The menu says it\'s Automatic (dark now), with no swatch chosen', menu.on === 0 && /Automatic.*dark now/.test(menu.note), JSON.stringify(menu));
+      await t.shot('auto-menu');
+      await t.js('document.querySelector(".readpop .sw .light").click();');
+      await scheme('dark'); await t.sleep(300);
+      t.check('Picking Light in the menu stops following the computer', (await t.js('return document.documentElement.dataset.page + localStorage.getItem("e2k.readingPage");')) === 'light"light"');
+      await scheme('light'); await d.sendCommand('Emulation.setEmulatedMedia', { features: [] });
+      await t.js('localStorage.removeItem("e2k.readingPage"); E2K.applyPrefs();');
+    },
+  },
+  {
+    name: 'reading-options', group: 'Reading', title: 'Options › Reading: the page color (with Automatic) and the third font',
+    route: 'article/Moon',
+    async run(t) {
+      await t.waitFor('document.querySelector(".content.article .text p")', 30000);
+      await t.js('E2KOptions.open(E2K, "Reading"); await new Promise((r) => setTimeout(r, 800));');
+      const o = await t.js(`const g = (n) => [...document.querySelectorAll('.options input[name="' + n + '"]')].map((i) => i.closest('label').textContent.trim());
+        return { fonts: g('o-font'), pages: g('o-page') };`);
+      t.check('Font: Classic serif, Clean sans-serif, and Easy to read (Atkinson Hyperlegible)', o.fonts.length === 3 && /Atkinson Hyperlegible/.test(o.fonts[2]), JSON.stringify(o.fonts));
+      t.check('Page: Light, Sepia, Dark, and Automatic (follows the computer\'s dark mode)', o.pages.length === 4 && /^Light$/.test(o.pages[0]) && /Automatic/.test(o.pages[3]), JSON.stringify(o.pages));
+      await t.js(`const pick = (n, i) => document.querySelectorAll('.options input[name="' + n + '"]')[i].click(); pick('o-page', 2); pick('o-font', 2); await new Promise((r) => setTimeout(r, 200));`);
+      const sample = await t.js('const s = document.querySelector(".options .osample"); return { page: s.dataset.page, font: s.dataset.font, bg: getComputedStyle(s).backgroundColor, family: getComputedStyle(s).fontFamily };');
+      t.check('The sample shows the dark page in Atkinson Hyperlegible before saving', sample.page === 'dark' && sample.bg === 'rgb(27, 31, 39)' && /Atkinson/.test(sample.family), JSON.stringify(sample));
+      t.check('…and the article doesn\'t change until OK or Apply', (await t.js('return document.documentElement.dataset.page;')) === 'light');
+      await t.shot('options-reading');
+      await t.js('[...document.querySelectorAll(".options .df .go")].find((b) => b.textContent === "OK").click(); await new Promise((r) => setTimeout(r, 400));');
+      t.check('OK: the article is dark, in Atkinson Hyperlegible, and it\'s saved', await t.js('return document.documentElement.dataset.page === "dark" && document.documentElement.dataset.font === "hyper" && localStorage.getItem("e2k.readingPage") === "\\"dark\\"";'));
+      await t.js('localStorage.removeItem("e2k.readingPage"); localStorage.removeItem("e2k.articleFont"); E2K.applyPrefs();');
+    },
+  },
+  {
+    // A long, manual sweep (run it with --only reading-sweep): many kinds of articles in each page color. In every one,
+    // the contrast of all the article's text is measured, on the light page and then dark and sepia; text that's hard
+    // to read only on the new pages is listed. Screenshots at each article's trickiest place, for a person to look at.
+    name: 'reading-sweep', group: 'Reading', title: 'Reading options: page colors and fonts across many kinds of articles', manual: true,
+    route: 'home', size: '1280x860', env: { E2K_TEST_TIMEOUT: '3600000' },
+    async run(t) {
+      // [title, where to look: a selector (and text it contains), what it tests]
+      const ARTICLES = [
+        ['Moon', '.facts', 'infobox facts, photos'],
+        ['Periodic table', 'table', 'a table colored by group'],
+        ['Pythagorean theorem', '.mwe-math-element', 'math, diagrams'],
+        ['Quadratic formula', '.mwe-math-element', 'display math'],
+        ['Photosynthesis', 'figure', 'transparent diagrams, chemical equations'],
+        ['Caffeine', 'figure', 'chemical structures'],
+        ['Tiger', 'table', 'taxonomy colors'],
+        ['2022 FIFA World Cup', 'table', 'sports tables, flags, colored rows'],
+        ['List of countries and dependencies by population', 'table', 'a large sortable table'],
+        ['Chicago', 'table', 'a climate table colored by temperature'],
+        ['Geologic time scale', 'table', 'a table colored by period'],
+        ['Python (programming language)', 'pre', 'code with syntax colors'],
+        ['London Underground', 'table', 'line colors'],
+        ['Climate change', 'figure', 'charts'],
+        ['Albert Einstein', 'blockquote', 'quotations, signature'],
+        ['Japanese language', 'table', 'Japanese script, ruby text'],
+        ['Arabic alphabet', 'table', 'right-to-left script in tables'],
+        ['Mona Lisa', 'figure', 'paintings'],
+        ['Chess', 'table', 'chessboard diagrams'],
+        ['Flag of the United States', 'figure', 'flags with white parts'],
+        ['Web colors', 'table', 'color swatches that must keep their colors'],
+        ['Morse code', 'table', 'symbol tables'],
+        ['The Raven', 'blockquote', 'poetry'],
+        ['Mercury', 'ul', 'a disambiguation page'],
+        ['Symphony No. 5 (Beethoven)', 'figure', 'music notation'],
+        ['DNA', 'figure', 'scientific diagrams'],
+        ['Hurricane Katrina', 'figure', 'storm maps with color scales'],
+        ['Electromagnetic spectrum', 'table', 'colored diagrams and tables'],
+        ['Ancient Egypt', 'figure', 'hieroglyphs, timelines'],
+        ['Rainbow', 'figure', 'color photographs'],
+      ];
+      const FONT_ARTICLES = ['Moon', 'Japanese language', 'Python (programming language)', 'Morse code', 'The Raven', 'Arabic alphabet'];
+      const slug = (x) => x.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40);
+      const setPrefs = (page, font = 'serif') => t.js(`localStorage.setItem('e2k.readingPage', ${JSON.stringify(JSON.stringify(page))});
+        localStorage.setItem('e2k.articleFont', ${JSON.stringify(JSON.stringify(font))}); E2K.applyPrefs(); await new Promise((r) => setTimeout(r, 400));`);
+      async function open(title) {
+        await t.js(`E2K.go(E2K.route('article', ${JSON.stringify(title)}));`);
+        const ok = await t.waitFor(`document.querySelector('.content.article .text p') && !document.querySelector('.content.article .loading')`, 30000);
+        await t.sleep(2500);   // pictures
+        return ok;
+      }
+      async function spot(sel) {
+        return t.js(`const c = document.querySelector('.content.article'); const el = [...c.querySelectorAll(${JSON.stringify('.text ' + sel + ', .media ' + sel)})].find((e) => e.offsetParent);
+          c.scrollTop = 0; if (el) c.scrollTop = el.getBoundingClientRect().top - c.getBoundingClientRect().top - 70; await new Promise((r) => setTimeout(r, 900)); return !!el;`);
+      }
+      // Every piece of text in the article (not only what's on screen): its color against what's behind it.
+      const scan = () => t.js(`
+        const parse = (c) => { const m = /rgba?\\(([\\d.]+), ([\\d.]+), ([\\d.]+)(?:, ([\\d.]+))?\\)/.exec(c); return m && { r: m[1] / 255, g: m[2] / 255, b: m[3] / 255, a: m[4] == null ? 1 : +m[4] }; };
+        const lin = (v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        const L = (c) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+        const bgOf = (el) => { const layers = []; for (let e = el; e; e = e.parentElement) { const b = parse(getComputedStyle(e).backgroundColor); if (b && b.a > 0) { layers.push(b); if (b.a >= 0.95) break; } }
+          let c = { r: 1, g: 1, b: 1 }; for (const b of layers.reverse()) c = { r: b.r * b.a + c.r * (1 - b.a), g: b.g * b.a + c.g * (1 - b.a), b: b.b * b.a + c.b * (1 - b.a) }; return c; };
+        const root = document.querySelector('.content.article');
+        const seen = new Set(), bad = [];
+        const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let n = 0;
+        while (w.nextNode()) {
+          const el = w.currentNode.parentElement;
+          if (!el || seen.has(el) || !w.currentNode.textContent.trim() || el.closest('.mwe-math-element, svg, style, script')) continue;
+          seen.add(el);
+          if (!el.offsetParent && getComputedStyle(el).position !== 'fixed') continue;
+          const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || +cs.opacity === 0) continue;
+          const fg = parse(cs.color), bg = bgOf(el); if (!fg) continue;
+          const a = L(fg), b = L(bg), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          n++;
+          if (ratio < 3) bad.push({ ratio: +ratio.toFixed(2), text: w.currentNode.textContent.trim().slice(0, 40), el: el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : ''), fg: cs.color, bg: getComputedStyle(el).backgroundColor });
+        }
+        bad.sort((x, y) => x.ratio - y.ratio);
+        return { n, bad: bad.length, worst: bad.slice(0, 6), recolored: document.querySelectorAll('.content.article [data-dk]').length };`);
+      const summary = [];
+      for (const [title, sel, what] of ARTICLES) {
+        await setPrefs('light');
+        if (!(await open(title))) { t.check(`${title}: opens`, false); continue; }
+        const light = await scan();
+        const row = { title, what, light: light.bad };
+        for (const page of ['dark', 'sepia']) {
+          await setPrefs(page);
+          const r = await scan();
+          row[page] = r.bad; row[page + 'Worst'] = r.worst; if (page === 'dark') row.recolored = r.recolored;
+          // Hard-to-read text that the light page doesn't have. A few are allowed: Wikipedia's own hard-to-read cells
+          // (counted on the light page too) shift a little with each page's link color.
+          t.check(`${title} (${what}): ${page} page has no hard-to-read text the light page doesn't`, r.bad <= light.bad + Math.max(2, Math.ceil(light.bad * 0.25)),
+            `${r.n} pieces of text; under 3:1: light ${light.bad}, ${page} ${r.bad}. ${JSON.stringify(r.worst.slice(0, 3))}`);
+          await spot(sel);
+          await t.shot(`${page}-${slug(title)}`);
+        }
+        if (FONT_ARTICLES.includes(title)) {
+          await setPrefs('light', 'hyper');
+          await t.sleep(300);
+          const font = await t.js(`return { loaded: document.fonts.check('16px "Atkinson Hyperlegible Next"'), family: getComputedStyle(document.querySelector('.content.article .text p')).fontFamily };`);
+          t.check(`${title}: Atkinson Hyperlegible is used and loaded`, font.loaded && /Atkinson/.test(font.family), JSON.stringify(font));
+          await spot(sel);
+          await t.shot(`hyper-${slug(title)}`);
+        }
+        summary.push(row);
+      }
+      // Library's warm dark page, on two colorful articles.
+      await t.js(`localStorage.setItem('e2k.theme', '"library"'); E2K.applyPrefs();`);
+      for (const [title, sel] of [['Chicago', 'table'], ['Periodic table', 'table']]) {
+        await setPrefs('dark'); await open(title); await spot(sel); await t.shot(`library-dark-${slug(title)}`);
+      }
+      require('fs').writeFileSync(require('path').join(t.out, 'sweep.json'), JSON.stringify(summary, null, 2));
+      await setPrefs('light');
+    },
+  },
+
+  {
     name: 'whats-new', group: 'General', title: 'What\'s New after an update, once',
     route: 'home',
     async run(t) {
@@ -1029,7 +1385,8 @@ module.exports = [
       const shown = await t.waitFor('document.querySelector(".dialog.whatsnew")', 10000);
       const text = shown ? await t.js('return document.querySelector(".dialog.whatsnew").innerText;') : '';
       t.check('What\'s New shows after an update', shown);
-      t.check('It names this version', text.includes(ver.split('.').slice(0, 2).join('.')), `${ver}: ${text.slice(0, 80)}`);
+      t.check('It names this version', text.includes(ver.split('-')[0].replace(/\.0$/, '')), `${ver}: ${text.slice(0, 80)}`);
+      t.check('"Aa Reading" is drawn as it looks in the status bar', await t.js('const c = document.querySelector(".dialog.whatsnew .sbchip"); return !!c && /Reading/.test(c.innerText) && getComputedStyle(c).backgroundColor === "rgb(0, 0, 0)";'));
       const pics = await t.js(`const im = [...document.querySelectorAll(".dialog.whatsnew .wnpics img")];
         await Promise.all(im.map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })));
         return im.map((i) => ({ ok: i.naturalWidth === 480, alt: i.alt, w: Math.round(i.getBoundingClientRect().width) }));`);
@@ -2035,7 +2392,7 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
       t.win.webContents.reload();
       await t.waitFor('document.querySelector(".dialog.whatsnew")', 10000);
       const wn = await t.js('return document.querySelector(".dialog.whatsnew")?.innerText || "";');
-      t.check('What’s New uses the Mac’s shortcut (⌘I), not Ctrl', /⌘I/.test(wn) && !/Ctrl\+/.test(wn), wn.slice(0, 300));
+      t.check('What’s New names the Mac’s Settings, not Tools › Options, and no Ctrl shortcuts', /Settings › Reading/.test(wn) && !/Tools ›/.test(wn) && !/Ctrl\+/.test(wn), wn.slice(0, 300));
       await t.js('document.querySelector(".dialog.whatsnew .go:last-child")?.click();');
       await t.command('Keyboard Shortcuts', '/');
       await t.waitFor('document.querySelector(".dialog.keys")', 4000);

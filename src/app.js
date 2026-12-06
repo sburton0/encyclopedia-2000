@@ -113,6 +113,7 @@
     dlLoaded: { get: () => dlLoaded, set: (v) => { dlLoaded = v; } },
     downloadJobs: { get: () => downloadJobs, set: (v) => { downloadJobs = v; } },
     setFontScale: { get: () => setFontScale },
+    applyPrefs: { get: () => applyPrefs },
     back: { get: () => back },
     fwd: { get: () => fwd },
     view: { get: () => view },
@@ -268,6 +269,7 @@
     s = Math.min(1.5, Math.max(0.8, Math.round(s * 100) / 100));
     store.set('fontScale', s);
     document.documentElement.style.setProperty('--fs', s);
+    A.refreshReading?.();   // the Reading options menu, if it's open, shows the new size
   }
   setFontScale(store.get('fontScale', 1));
 
@@ -284,6 +286,7 @@
     clockShown = clock;
     if (typeof tick === 'function') tick();
     document.documentElement.dataset.font = store.get('articleFont', 'serif');
+    if (A.applyPage) A.applyPage();   // the page color (src/parts/reading.js)
     document.documentElement.classList.toggle('no-anim', !store.get('animations', true));
   }
   applyPrefs();
@@ -813,6 +816,7 @@
       'This article uses material from the Wikipedia article ', h('a', { href: '#', 'data-ext': Wiki.pageUrl(canon) }, `“${name}”`),
       ', which is released under the Creative Commons Attribution-ShareAlike 4.0 License. Retrieved ', new Date().toLocaleDateString('en-US'), '.');
     pg.text.replaceChildren(...nodes, attrib);
+    A.adaptColors?.(pg.text);   // a dark page: Wikipedia's own colors made dark (src/parts/reading.js)
     mark('inserted');
     requestAnimationFrame(() => setTimeout(() => mark('painted'), 0));
     Wiki.sharpen(pg.text);
@@ -1051,6 +1055,7 @@
   part('right-click');   // src/parts/right-click.js
   part('search-box');   // src/parts/search-box.js
   part('connection');   // src/parts/connection.js
+  part('reading');   // src/parts/reading.js
   part('volume');   // src/parts/volume.js
 
   // ---------- window controls ----------

@@ -4,6 +4,7 @@
 //   npm run test:app -- --only home,move  just those
 //   npm run test:app -- --group offline   one group ("general", "offline library", "reading offline", "accessibility")
 //   npm run test:app -- --list            list the scenarios
+//   npm run test:app -- --only reading-sweep   a manual sweep: many kinds of articles in each page color (about 20 minutes)
 // Some scenarios download small libraries from Kiwix (3 and 18 MB). Runs on Windows, Mac, and Linux.
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -27,11 +28,15 @@ if (opt('--only')) {
   for (const s of scenarios) if (add.has(s.name)) { if (s.reuse) add.add(s.reuse); if (s.needs === 'fixture') add.add('download'); }
   chosen = scenarios.filter((s) => add.has(s.name));
 }
+// Manual scenarios (long sweeps, such as reading-sweep) run only when named with --only.
+if (!opt('--only')) chosen = chosen.filter((s) => !s.manual);
 chosen = chosen.filter((s) => !s.only || s.only === process.platform);
 if (opt('--group')) chosen = chosen.filter((s) => s.group.toLowerCase() === opt('--group').toLowerCase() || s.name === 'download');
 
 const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
-const RESULTS = path.join(__dirname, 'results', stamp);
+// Two runs started in the same second each get their own folder.
+let RESULTS = path.join(__dirname, 'results', stamp);
+for (let i = 2; fs.existsSync(RESULTS); i++) RESULTS = path.join(__dirname, 'results', `${stamp}-${i}`);
 const FIXTURES = path.join(RESULTS, 'fixtures');
 fs.mkdirSync(RESULTS, { recursive: true });
 
@@ -78,7 +83,8 @@ function runOne(s) {
     let log = '';
     child.stdout.on('data', (d) => { log += d; });
     child.stderr.on('data', (d) => { log += d; });
-    const kill = setTimeout(() => child.kill(), 200000);
+    // A scenario that needs longer (E2K_TEST_TIMEOUT, such as reading-sweep's) gets it, plus time to finish.
+    const kill = setTimeout(() => child.kill(), Math.max(200000, Number(env.E2K_TEST_TIMEOUT || 0) + 50000));
     child.on('exit', () => {
       clearTimeout(kill);
       fs.writeFileSync(path.join(out, 'app.log'), log);

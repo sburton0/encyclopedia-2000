@@ -19,7 +19,7 @@ E2KParts['menus'] = (A) => {
     return [
       ['File', [['Home', 'home', 'Ctrl+H'], ['Random Article', 'random'], '-', ['Print Preview…', 'print', 'Ctrl+P', null, !printable()], ['Print…', 'printNow', 'Ctrl+Shift+P', null, !printable()], '-', ['Exit', 'exit', 'Alt+F4']]],
       ['Edit', [['Copy', 'copy', 'Ctrl+C'], '-', ['Find in Article…', 'find', 'Ctrl+F', null, !A.findable()], ['Find an Article', 'search', 'Ctrl+E']]],
-      ['View', [['Larger Text', 'bigger', 'Ctrl+='], ['Smaller Text', 'smaller', 'Ctrl+-'], ['Normal Text Size', 'normal', 'Ctrl+0'], '-',
+      ['View', [['Reading Options…', 'reading'], '-', ['Larger Text', 'bigger', 'Ctrl+='], ['Smaller Text', 'smaller', 'Ctrl+-'], ['Normal Text Size', 'normal', 'Ctrl+0'], '-',
         ['Refresh', 'reload', 'F5'], ['Full Screen', 'fullscreen', 'F11', document.documentElement.classList.contains('fullscreen')], '-',
         ['Mute', 'mute', 'Ctrl+M', E2KAudio.isMuted()]]],
       ['Go', [['Back', 'back', 'Alt+Left', null, A.nav.idx <= 0], ['Forward', 'fwd', 'Alt+Right', null, A.nav.idx >= A.nav.stack.length - 1], ['Home', 'home'], '-',

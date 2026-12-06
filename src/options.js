@@ -1,7 +1,7 @@
 // Tools > Options: a tabbed settings dialog with OK, Cancel, and Apply.
 // Changes are staged in `draft` and only saved on OK or Apply. "Clear" and "Reset" act immediately.
 window.E2KOptions = (() => {
-  const RENDERER_KEYS = ['theme', 'clock24', 'units', 'startupSound', 'startOn', 'clicks', 'voice', 'rate', 'fontScale', 'articleFont', 'animations', 'volume', 'muted',
+  const RENDERER_KEYS = ['theme', 'clock24', 'units', 'startupSound', 'startOn', 'clicks', 'voice', 'rate', 'fontScale', 'articleFont', 'readingPage', 'animations', 'volume', 'muted',
     'dlSounds', 'dlVideos', 'dlSpoken', 'dlPictures'];
 
   // Scrolls an Options group (by its title, such as 'Units') into view, for links straight to one setting.
@@ -37,6 +37,7 @@ window.E2KOptions = (() => {
       rate: store.get('rate', 1),
       fontScale: store.get('fontScale', 1),
       articleFont: store.get('articleFont', 'serif'),
+      readingPage: store.get('readingPage', 'light'),
       animations: store.get('animations', true),
       // What downloaded articles bring with them (Storage).
       dlSounds: store.get('dlSounds', true),
@@ -144,12 +145,15 @@ window.E2KOptions = (() => {
     refreshers.push(() => {
       sample.style.fontSize = 15 * draft.fontScale + 'px';
       sample.dataset.font = draft.articleFont;
+      sample.dataset.page = draft.readingPage === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : draft.readingPage;
     });
     const reading = h('div', { class: 'opane' },
       group('Articles',
         h('div', { class: 'orow' }, h('span', { class: 'olabel' }, 'Text size'), sizeSlider, sizeOut),
         h('div', { class: 'orow top' }, h('span', { class: 'olabel' }, 'Font'),
-          radios('articleFont', 'o-font', [['serif', 'Classic serif (Georgia)'], ['sans', 'Clean sans-serif (Segoe UI)']])),
+          radios('articleFont', 'o-font', [['serif', 'Classic serif (Georgia)'], ['sans', 'Clean sans-serif (Segoe UI)'], ['hyper', 'Easy to read (Atkinson Hyperlegible)']])),
+        h('div', { class: 'orow top' }, h('span', { class: 'olabel' }, 'Page'),
+          radios('readingPage', 'o-page', [['light', 'Light'], ['sepia', 'Sepia'], ['dark', 'Dark'], ['auto', 'Automatic (follows your computer’s dark mode)']])),
         sample),
       group('Motion', check('animations', 'Play animations', 'The startup bloom, screen fades, and game effects. Turn off for a calmer, faster feel.')));
 
@@ -274,7 +278,7 @@ window.E2KOptions = (() => {
       window.e2k.notice.refresh();
       window.e2k.update.settingsChanged();
       if (draft.units !== E2KUnits.system()) E2KUnits.clearPicks();
-      ['theme', 'clock24', 'units', 'startupSound', 'startOn', 'clicks', 'voice', 'rate', 'articleFont', 'animations', 'dlSounds', 'dlVideos', 'dlSpoken', 'dlPictures'].forEach((k) => store.set(k, draft[k]));
+      ['theme', 'clock24', 'units', 'startupSound', 'startOn', 'clicks', 'voice', 'rate', 'articleFont', 'readingPage', 'animations', 'dlSounds', 'dlVideos', 'dlSpoken', 'dlPictures'].forEach((k) => store.set(k, draft[k]));
       api.setFontScale(draft.fontScale);
       E2KAudio.setVolume(draft.volume / 100);
       E2KAudio.setMuted(draft.muted);
