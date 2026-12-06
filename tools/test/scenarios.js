@@ -1136,7 +1136,7 @@ module.exports = [
       t.check('At 150% A+ is greyed out (unavailable), and the keyboard focus stays on it', top.scale === '1.5' && top.plusOff === 'true' && top.focus === 'A+', JSON.stringify(top));
       await t.key('Enter');
       t.check('…pressing it again does nothing', (await t.js('return localStorage.getItem("e2k.fontScale");')) === '1.5');
-      await t.key('-', [process.platform === 'darwin' ? 'meta' : 'control']);
+      await t.command('Smaller Text', '-');   // on a Mac through the menu bar, as ⌘− goes
       t.check('Ctrl+− (⌘− on a Mac) while the menu is open: its size shows 140%', (await t.js('return document.querySelector(".readpop output")?.textContent;')) === '140%');
       await t.js('E2K.setFontScale(1);');
       // The keyboard: the arrows move through the items, Esc closes and puts the focus back on the button.
@@ -1212,14 +1212,15 @@ module.exports = [
       await t.key('Right'); path.push(await at());
       await t.key('Right'); path.push(await at());
       await t.key('Enter');
-      await t.sleep(400);
+      // (Up to two seconds: macOS slows timers in a window that isn't in front, as the lab's windows aren't.)
+      await t.waitFor('document.getElementById("announce").textContent === "Dark page."', 2000);
       const said = await t.js('return document.getElementById("announce").textContent;');
       nodes = await tree();
       const darkChecked = String(prop(node(nodes, 'menuitemradio', 'Dark page'), 'checked'));
       t.check('Choosing Dark from the keyboard: "Dark page." is announced, and Dark page reads as checked', said === 'Dark page.' && darkChecked === 'true',
         `focus: ${path.join(' → ')}; announced: "${said}"; Dark checked: ${darkChecked}; page: ${await t.js('return document.documentElement.dataset.page;')}`);
       await t.js('[...document.querySelectorAll(".readpop .size button")].find((b) => b.textContent === "A+").click();');
-      await t.sleep(200);
+      await t.waitFor('document.getElementById("announce").textContent === "Text size 110 percent."', 2000);
       t.check('A bigger size is announced ("Text size 110 percent.")', (await t.js('return document.getElementById("announce").textContent;')) === 'Text size 110 percent.');
       await t.key('Escape');
       // Automatic: the note is the Page group's description.
