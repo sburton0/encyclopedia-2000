@@ -212,11 +212,83 @@ module.exports = [
       t.check('…and their opening text within 5', texts.every((ms) => ms < 5000), texts.map((ms) => `${ms} ms`).join(', '));
       t.check('Most cards have opening text', await t.js('return [...document.querySelectorAll(".cards .card p")].filter((p) => p.textContent.length > 20).length >= 6;'));
       const n = await t.js('return [window.__randoms, window.__openings];');
-      t.check('Two requests to Wikipedia per page of cards: the articles, then their opening text', n[0] === 3 && n[1] === 3, `${n[0]} for articles, ${n[1]} for opening text`);
+      t.check('Few requests to Wikipedia per page of cards: the articles (a second or third batch only when the first lacks eight with pictures), then their opening text', n[0] >= 3 && n[0] <= 9 && n[1] === 3, `${n[0]} for articles, ${n[1]} for opening text`);
+      t.check('Every card has a picture', await t.js('return [...document.querySelectorAll(".cards:not([data-old]) .card .ph")].every((p) => /url\\(/.test(p.style.backgroundImage));'));
       // A card stretched to the tallest in its row keeps its picture at the top, with no white gap above it.
       const gaps = await t.js('return [...document.querySelectorAll(".cards .card")].map((c) => Math.round(c.querySelector(".ph").getBoundingClientRect().top - c.getBoundingClientRect().top));');
       t.check('Every picture sits at the top of its card', gaps.every((g) => g <= 1), `gaps above the pictures: ${gaps.join(', ')} px`);
       await t.shot('articles');
+    },
+  },
+  {
+    name: 'browse-keep', group: 'General', title: 'Browse keeps its cards when you come back (Back, the location bar, a new theme); Shuffle and the toolbar pick new ones',
+    route: 'explore', size: '1000x660',   // small enough that the cards scroll
+    async run(t) {
+      const cards = 'return [...document.querySelectorAll(".cards .card:not(.ghost) b")].map((b) => b.textContent).join(" | ");';
+      const ready = async () => { await t.waitFor('document.querySelectorAll(".cards .card:not(.ghost)").length === 8', 20000); await t.sleep(300); return t.js(cards); };
+      const first = await ready();
+      await t.js('document.querySelector(".content").scrollTop = 200;');
+      await t.sleep(200);
+      // Open the last card, then Back.
+      await t.js('[...document.querySelectorAll(".cards .card")].pop().click();');
+      await t.waitFor('document.querySelector(".content.article .text p")', 30000);
+      await t.js('E2K.command("back");');
+      const back = await ready();
+      const y = await t.js('return document.querySelector(".content").scrollTop;');
+      t.check('Back from an article: the same eight cards', back === first, `${first}\n→ ${back}`);
+      t.check('…scrolled where you were', y > 150, y);
+      // Again, returning with the location bar's Browse step.
+      await t.js('document.querySelector(".cards .card").click();');
+      await t.waitFor('document.querySelector(".content.article .text p")', 30000);
+      await t.js('[...document.querySelectorAll("#crumbs a")].find((a) => a.textContent === "Browse").click();');
+      t.check('The location bar\'s Browse step: the same eight cards', (await ready()) === first);
+      // A new theme redraws the screen: still the same cards.
+      await t.js('localStorage.setItem("e2k.theme", "\\"ocean\\""); E2K.applyPrefs();');
+      await t.sleep(1500);
+      t.check('A new theme (the screen redraws): the same eight cards', (await ready()) === first);
+      await t.js('localStorage.setItem("e2k.theme", "\\"bloom\\""); E2K.applyPrefs();');
+      await t.sleep(1500);
+      // Shuffle picks new ones, and Back then shows those.
+      await t.js('document.querySelector(".cards").dataset.old = 1; document.querySelector(".tools .bbtn").click();');
+      await t.waitFor('document.querySelectorAll(".cards:not([data-old]) .card:not(.ghost)").length === 8', 20000);
+      const shuffled = await t.js(cards);
+      t.check('Shuffle: eight new cards', shuffled !== first, shuffled);
+      // Opening Browse afresh from the toolbar picks new ones too.
+      await t.js('document.querySelector(".cards").dataset.old = 1; E2K.command("explore");');
+      await t.waitFor('document.querySelectorAll(".cards:not([data-old]) .card:not(.ghost)").length === 8', 20000);
+      t.check('Browse from the toolbar: a fresh set', (await t.js(cards)) !== shuffled);
+      t.check('Every card has a picture', await t.js('return [...document.querySelectorAll(".cards .card .ph")].every((p) => /url\\(/.test(p.style.backgroundImage));'));
+    },
+  },
+  {
+    name: 'lead-picture-once', group: 'General', title: 'An article\'s top picture isn\'t repeated in its opening section (Photosynthesis), and takes that copy\'s caption',
+    route: 'article/Photosynthesis',
+    async run(t) {
+      const look = () => t.js(`const file = (u) => (/\\/(?:thumb\\/)?[0-9a-f]\\/[0-9a-f]{2}\\/([^/?#]+)/.exec(u || '') || [])[1] || '';
+        const lead = file(document.querySelector('.content.article .media .frame img')?.getAttribute('src'));
+        const opening = []; for (const el of document.querySelector('.content.article .text').children) { if (el.tagName === 'H2' || el.querySelector('h2')) break; opening.push(el); }
+        const copies = opening.flatMap((el) => [...el.querySelectorAll('figure img'), ...(el.matches('figure') ? [el.querySelector('img')] : [])]).filter((i) => i && file(i.getAttribute('src')) === lead).length;
+        return { lead, copies, cap: document.querySelector('.content.article .media .cap')?.textContent || '' };`);
+      await t.waitFor('document.querySelector(".content.article .media .cap")', 30000);
+      await t.sleep(1000);
+      const ps = await look();
+      t.check('Photosynthesis: the diagram is shown once', ps.lead && ps.copies === 0, JSON.stringify(ps));
+      t.check('…with the caption from the article ("Schematic of photosynthesis in plants…")', /^Schematic of photosynthesis/.test(ps.cap), ps.cap);
+      await t.shot('photosynthesis');
+      await t.js('E2K.go(E2K.route("article", "Moon"));');
+      await t.waitFor('document.querySelector(".content.article .media .cap") && /^Moon/.test(document.querySelector(".content.article .media .cap").textContent)', 30000);
+      const moon = await look();
+      t.check('Moon (its picture is in the infobox): unchanged', moon.cap === 'Moon, Natural satellite orbiting Earth' && moon.copies === 0, JSON.stringify(moon));
+      // The copy can be one of several pictures in a box: only it goes, and the box keeps the others.
+      await t.js('E2K.go(E2K.route("article", "Climate change"));');
+      await t.waitFor('document.querySelector(".content.article .media .cap") && document.querySelector(".content.article .text .tmulti")', 30000);
+      await t.sleep(800);
+      const cc = await t.js(`const file = (u) => (/\\/(?:thumb\\/)?[0-9a-f]\\/[0-9a-f]{2}\\/([^/?#]+)/.exec(u || '') || [])[1] || '';
+        const lead = file(document.querySelector('.content.article .media .frame img')?.getAttribute('src'));
+        const imgs = [...document.querySelectorAll('.content.article .text img')];
+        return { copies: imgs.filter((i) => file(i.getAttribute('src')) === lead).length, boxPictures: document.querySelector('.content.article .text .tmulti').querySelectorAll('img').length };`);
+      t.check('Climate change: the copy inside a box of pictures goes, and the box keeps its other pictures', cc.copies === 0 && cc.boxPictures >= 1, JSON.stringify(cc));
+      await t.shot('climate-change');
     },
   },
   {
@@ -1342,6 +1414,11 @@ module.exports = [
         await setPrefs('light');
         if (!(await open(title))) { t.check(`${title}: opens`, false); continue; }
         const light = await scan();
+        const dup = await t.js(`const file = (u) => (/\\/(?:thumb\\/)?[0-9a-f]\\/[0-9a-f]{2}\\/([^/?#]+)/.exec(u || '') || [])[1] || '';
+          const lead = file(document.querySelector('.content.article .media .frame img')?.getAttribute('src')); if (!lead) return 0;
+          const opening = []; for (const el of document.querySelector('.content.article .text').children) { if (el.tagName === 'H2' || el.querySelector('h2')) break; opening.push(el); }
+          return opening.flatMap((el) => [...el.querySelectorAll('img'), ...(el.matches('img') ? [el] : [])]).filter((i) => file(i.getAttribute('src')) === lead).length;`);
+        t.check(`${title}: the top picture isn't repeated in the opening section`, dup === 0, `${dup} copies`);
         const row = { title, what, light: light.bad };
         for (const page of ['dark', 'sepia']) {
           await setPrefs(page);
@@ -1357,7 +1434,7 @@ module.exports = [
         if (FONT_ARTICLES.includes(title)) {
           await setPrefs('light', 'hyper');
           await t.sleep(300);
-          const font = await t.js(`return { loaded: document.fonts.check('16px "Atkinson Hyperlegible Next"'), family: getComputedStyle(document.querySelector('.content.article .text p')).fontFamily };`);
+          const font = await t.js(`await document.fonts.load('16px "Atkinson Hyperlegible Next"'); await document.fonts.ready; return { loaded: document.fonts.check('16px "Atkinson Hyperlegible Next"'), family: getComputedStyle(document.querySelector('.content.article .text p')).fontFamily };`);
           t.check(`${title}: Atkinson Hyperlegible is used and loaded`, font.loaded && /Atkinson/.test(font.family), JSON.stringify(font));
           await spot(sel);
           await t.shot(`hyper-${slug(title)}`);

@@ -264,6 +264,13 @@
     }
   }, true);
 
+  // The file a Wikimedia picture's address points to (upload. or thumb.wikimedia.org), the same for every size of it
+  // (…/thumb/9/92/Name.jpg/500px-Name.jpg and …/9/92/Name.jpg are both "Name.jpg"), or '' for any other address.
+  function fileOfUrl(u) {
+    const m = /wikimedia\.org\/wikipedia\/[^/]+\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?#]+)/.exec(u || '');
+    try { return m ? decodeURIComponent(m[1]).replace(/_/g, ' ') : ''; } catch { return m ? m[1] : ''; }
+  }
+
   // ---------- text size ----------
   function setFontScale(s) {
     s = Math.min(1.5, Math.max(0.8, Math.round(s * 100) / 100));
@@ -885,8 +892,24 @@
         pre.onload = () => { leadImg.src = hi; leadImg.onclick = () => lightbox(hi.replace(/width=\d+/, 'width=1280'), name); };
         pre.src = hi;
       }
-      pg.media.append(h('div', { class: 'frame' }, leadImg),
-        h('div', { class: 'cap' }, sum.description ? `${name}, ${sum.description}` : name));
+      const cap = h('div', { class: 'cap' }, sum.description ? `${name}, ${sum.description}` : name);
+      pg.media.append(h('div', { class: 'frame' }, leadImg), cap);
+      // An article without an infobox often has the same picture again in its opening section (Photosynthesis): that
+      // copy goes, and its caption, which usually says more about the picture, moves under the one at the top.
+      const file = fileOfUrl(lead);
+      const opening = [];
+      for (const el of pg.text.children) { if (/^H2$/.test(el.tagName) || el.querySelector?.('h2')) break; opening.push(el); }
+      // (In a box of several pictures, only that one goes, with its own caption if it has one: Climate change.)
+      const img = file && opening.flatMap((el) => [...(el.matches('img') ? [el] : []), ...el.querySelectorAll('img')])
+        .find((i) => fileOfUrl(i.getAttribute('src') || '') === file);
+      const dup = img && (img.closest('.tmulti .tsingle') || img.closest('figure'));
+      if (dup && pg.text.contains(dup)) {
+        const text = dup.querySelector('figcaption, .thumbcaption')?.textContent.trim();
+        if (text) cap.textContent = text;
+        const box = dup.matches('.tsingle') && dup.closest('.tmulti');
+        dup.remove();
+        if (box && !box.querySelector('img')) box.remove();
+      }
     }
     const factsBox = h('div', { class: 'facts' }, h('h6', { role: 'heading', 'aria-level': 2 }, 'Quick facts'));
     facts.forEach(([k, v]) => factsBox.append(h('div', { class: 'r' }, h('span', {}, k), h('span', {}, v))));
