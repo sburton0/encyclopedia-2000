@@ -8,8 +8,9 @@ and gets the runtime from Flathub.
 ## At each release (after apt:publish)
 
 1. In the metainfo, add a `<release version="…" date="…">` at the top of `<releases>` (the tool stops without it).
-2. In a PowerShell window, the R2 values at the prompts (as for apt:publish), then
-   `npm run flatpak:publish -- dist/Encyclopedia-2000-<version>-linux-amd64.deb`. It builds in WSL, signs (gpg asks
+2. After the GitHub release is published, in the PowerShell window used for `npm run publish:apt`: `npm run publish:flatpak`
+   (it asks for the R2 values only if that window doesn't have them; it checks the release is published and the
+   metainfo has this version, then runs `npm run flatpak:publish -- dist/Encyclopedia-2000-<version>-linux-amd64.deb`). It builds in WSL, signs (gpg asks
    for the Flatpak key's passphrase), checks, uploads, and attaches `encyclopedia-2000.flatpakref` to the version's
    GitHub release (it needs `gh` signed in; run it after the release is published). The repository's history is kept in WSL at
    `~/e2k-flatpak/repo`; don't delete it (the tool refuses to start over while the live repository has releases).

@@ -28,7 +28,9 @@
     "dist:linux": "electron-builder --linux --publish never",
     "release:linux": "electron-builder --linux --publish always",
     "apt:publish": "node tools/apt-publish.js",
-    "flatpak:publish": "node tools/flatpak-publish.js"
+    "flatpak:publish": "node tools/flatpak-publish.js",
+    "publish:apt": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/publish-linux.ps1 apt",
+    "publish:flatpak": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/publish-linux.ps1 flatpak"
   },
   "devDependencies": {
     "axe-core": "4.10.2",
