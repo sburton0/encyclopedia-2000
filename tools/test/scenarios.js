@@ -1354,6 +1354,100 @@ module.exports = [
     },
   },
   {
+    // Manual (--only reading-shots): screenshots of the reading options for a person to look over at each release.
+    name: 'reading-shots', group: 'Reading', title: 'Reading options, screenshots: fonts, every page in each color, Dark in every theme, the narrowest window, Print Preview, a downloaded article offline', manual: true,
+    route: 'home', size: '1280x860', env: { E2K_TEST_TIMEOUT: '1800000' },
+    async run(t) {
+      const sleep = t.sleep;
+      const set = (prefs) => t.js(`for (const [k, v] of Object.entries(${JSON.stringify(prefs)})) localStorage.setItem('e2k.' + k, JSON.stringify(v)); E2K.applyPrefs(); await new Promise((r) => setTimeout(r, 600));`);
+      const go = async (r, ready, ms = 30000) => { await t.js(`E2K.go(${JSON.stringify(r)});`); const ok = await t.waitFor(ready, ms); await sleep(1800); return ok; };
+      const ARTICLE = 'document.querySelector(".content.article .text p") && !document.querySelector(".content.article .loading")';
+      // Fonts, on a light page.
+      await go('article/Moon', ARTICLE);
+      for (const f of ['serif', 'sans', 'hyper']) { await set({ articleFont: f, readingPage: 'light' }); await t.js('await document.fonts.ready;'); await t.shot(`font-${f}`); }
+      await set({ articleFont: 'serif' });
+      // Every page in each color.
+      const PAGES = [['article/Moon', ARTICLE], ['search/Moon', 'document.querySelector(".results .res")'], ['explore', 'document.querySelectorAll(".cards .card:not(.ghost)").length === 8'],
+        ['onthisday', 'document.querySelector(".tl-item")'], ['gallery', 'document.querySelector(".potd figure img")'], ['activities', 'document.querySelector(".gcard")'],
+        ['myarticles/history', 'document.querySelector(".myart .mrow")'], ['myarticles/favorites', 'document.querySelector(".myart .content")']];
+      for (const page of ['light', 'sepia', 'dark']) {
+        await set({ readingPage: page });
+        for (const [r, ready] of PAGES) {
+          const ok = await go(r, ready);
+          t.check(`${r} opens (${page})`, ok);
+          await t.shot(`${page}-${r.replace(/\W+/g, '-')}`);
+        }
+      }
+      // Dark in all seven themes, and the narrowest window (980 pixels) in each.
+      for (const theme of ['bloom', 'aurora', 'sunset', 'disc', 'ocean', 'library', 'classic']) {
+        await set({ theme, readingPage: 'dark' });
+        await go('article/Moon', ARTICLE);
+        await t.shot(`dark-theme-${theme}`);
+        t.win.setSize(980, 700); await sleep(900);
+        const fits = await t.js('const sb = document.querySelector(".statusbar"); const a = document.querySelector("#rdbtn .aa"); return { fits: sb.scrollWidth <= sb.clientWidth, aa: getComputedStyle(a).color, bg: getComputedStyle(sb).backgroundColor };');
+        t.check(`${theme}: the status bar fits at 980 pixels, Aa Reading readable`, fits.fits, JSON.stringify(fits));
+        await t.shot(`narrow-${theme}`);
+        t.win.setSize(1280, 860); await sleep(700);
+      }
+      await set({ theme: 'bloom' });
+      // Print Preview from a dark page: white paper.
+      await go('article/Moon', ARTICLE);
+      await t.command('Print Preview…', 'p');
+      let preview = null;
+      for (let i = 0; i < 40 && !preview; i++) { await sleep(250); preview = t.windows().find((w) => w !== t.win); }
+      t.check('Print Preview opens from a dark page', !!preview);
+      if (preview) { await sleep(4000); await t.shot('print-preview-from-dark', preview); preview.close(); await sleep(500); }
+      // A downloaded article, read offline on a dark page.
+      await t.js('E2K.openArticle("Io (moon)");');
+      await t.waitFor('document.querySelector(".bsplit .dmain")?.textContent === "Download for Offline"', 40000);
+      await t.js('document.querySelector(".bsplit .dmain").click();');
+      t.check('Io (moon) downloads', await t.waitFor('document.querySelector(".bsplit .dmain")?.textContent === "Downloaded"', 120000));
+      await t.js('window.e2k.net.setOffline(true); E2K.updateNet(); E2K.go("home"); setTimeout(() => E2K.openArticle("Io (moon)"), 300);');
+      t.check('Offline, it opens on a dark page', await t.waitFor('document.querySelector(".band h1")?.textContent === "Io (moon)" && document.querySelectorAll(".content.article .text p").length > 3', 20000)
+        && (await t.js('return document.documentElement.dataset.page;')) === 'dark');
+      await sleep(2500);
+      await t.shot('dark-downloaded-offline');
+      await t.js('window.e2k.net.setOffline(false); E2K.updateNet(); localStorage.removeItem("e2k.readingPage"); E2K.applyPrefs();');
+    },
+  },
+  {
+    // Manual (--only reading-system-dark, best in the lab): the system's own dark mode switched while the app is open,
+    // with the page on Automatic. Restores the system's setting afterwards.
+    name: 'reading-system-dark', group: 'Reading', title: 'Automatic follows the system\'s real dark mode while the app is open (Windows, macOS, Linux), then the setting is restored', manual: true,
+    route: 'article/Moon',
+    async run(t) {
+      const { execSync } = require('child_process');
+      const sh = (c) => { try { return execSync(c, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20000 }).trim(); } catch (e) { return 'ERR ' + (e.stderr || e.message || '').trim().slice(0, 200); } };
+      const P = process.platform;
+      const KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
+      // Windows: the apps' theme in the registry, then the broadcast Settings sends so programs notice.
+      const winBroadcast = `powershell -NoProfile -Command "Add-Type -Namespace W -Name M -MemberDefinition '[DllImport(\\"user32.dll\\",CharSet=CharSet.Auto)] public static extern System.IntPtr SendMessageTimeout(System.IntPtr h,uint m,System.UIntPtr w,string l,uint f,uint t,out System.UIntPtr r);'; $r=[System.UIntPtr]::Zero; [W.M]::SendMessageTimeout([System.IntPtr]0xffff,0x1A,[System.UIntPtr]::Zero,'ImmersiveColorSet',2,5000,[ref]$r) | Out-Null"`;
+      const get = { win32: () => /0x0/.test(sh(`reg query ${KEY} /v AppsUseLightTheme`)) ? 'dark' : 'light',
+        darwin: () => (sh(`osascript -e 'tell application "System Events" to tell appearance preferences to get dark mode'`) === 'true' ? 'dark' : 'light'),
+        linux: () => (/dark/.test(sh('gsettings get org.gnome.desktop.interface color-scheme')) ? 'dark' : 'light') }[P];
+      const put = { win32: (m) => { sh(`reg add ${KEY} /v AppsUseLightTheme /t REG_DWORD /d ${m === 'dark' ? 0 : 1} /f`); sh(winBroadcast); },
+        darwin: (m) => sh(`osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to ${m === 'dark'}'`),
+        linux: (m) => sh(`gsettings set org.gnome.desktop.interface color-scheme ${m === 'dark' ? "'prefer-dark'" : "'default'"}`) }[P];
+      if (!get) return t.skip('This system', 'not Windows, macOS, or Linux');
+      await t.waitFor('document.querySelector(".content.article .text p")', 30000);
+      const before = get();
+      await t.js('localStorage.setItem("e2k.readingPage", "\\"auto\\""); E2K.applyPrefs();');
+      const page = () => t.js('return document.documentElement.dataset.page;');
+      try {
+        for (const m of ['dark', 'light', 'dark']) {
+          put(m);
+          const ok = await t.waitFor(`document.documentElement.dataset.page === ${JSON.stringify(m)}`, 8000);
+          t.check(`The system switched to ${m} mode: the page turns ${m} by itself`, ok, `system says ${get()}, page ${await page()}`);
+          if (m === 'dark') await t.shot(`system-dark-${P}`);
+        }
+      } finally {
+        put(before);
+        await t.js('localStorage.removeItem("e2k.readingPage"); E2K.applyPrefs();');
+      }
+      t.check(`The system's setting is back as it was (${before})`, get() === before);
+    },
+  },
+  {
     // A long, manual sweep (run it with --only reading-sweep): many kinds of articles in each page color. In every one,
     // the contrast of all the article's text is measured, on the light page and then dark and sepia; text that's hard
     // to read only on the new pages is listed. Screenshots at each article's trickiest place, for a person to look at.
