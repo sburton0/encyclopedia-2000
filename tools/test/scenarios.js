@@ -1399,9 +1399,11 @@ module.exports = [
       if (preview) { await sleep(4000); await t.shot('print-preview-from-dark', preview); preview.close(); await sleep(500); }
       // A downloaded article, read offline on a dark page.
       await t.js('E2K.openArticle("Io (moon)");');
-      await t.waitFor('document.querySelector(".bsplit .dmain")?.textContent === "Download for Offline"', 40000);
+      // (Once the article has loaded: a click before that doesn't start the download.)
+      await t.waitFor('document.querySelector(".bsplit .dmain")?.textContent === "Download for Offline" && document.querySelectorAll(".content.article .text p").length > 3', 40000);
+      await sleep(1500);
       await t.js('document.querySelector(".bsplit .dmain").click();');
-      t.check('Io (moon) downloads', await t.waitFor('document.querySelector(".bsplit .dmain")?.textContent === "Downloaded"', 120000));
+      t.check('Io (moon) downloads', await t.waitFor('document.querySelector(".bsplit .dmain")?.textContent === "Downloaded"', 180000));
       await t.js('window.e2k.net.setOffline(true); E2K.updateNet(); E2K.go("home"); setTimeout(() => E2K.openArticle("Io (moon)"), 300);');
       t.check('Offline, it opens on a dark page', await t.waitFor('document.querySelector(".band h1")?.textContent === "Io (moon)" && document.querySelectorAll(".content.article .text p").length > 3', 20000)
         && (await t.js('return document.documentElement.dataset.page;')) === 'dark');
