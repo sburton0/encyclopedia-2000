@@ -221,6 +221,21 @@ module.exports = [
     },
   },
   {
+    name: 'speech-untouched', group: 'General', title: 'The computer\'s speech isn\'t touched until something is spoken (on Linux, any call starts speech-dispatcher, which logs about 1 MB each time)',
+    route: 'home',
+    async run(t) {
+      await t.waitFor('document.querySelector(".home")', 15000);
+      // Count every call to the speech API from here on.
+      await t.js(`window.__speech = []; for (const k of ['cancel', 'speak', 'getVoices', 'pause', 'resume']) { const f = speechSynthesis[k].bind(speechSynthesis); speechSynthesis[k] = (...a) => { window.__speech.push(k); return f(...a); }; }`);
+      for (const r of ['article/Moon', 'explore', 'onthisday', 'myarticles/history', 'home']) {
+        await t.js(`E2K.go(${JSON.stringify(r)});`);
+        await t.sleep(r.startsWith('article') ? 3000 : 1200);
+      }
+      const calls = await t.js('return window.__speech;');
+      t.check('Five screens opened, and the speech API wasn\'t called once', calls.length === 0, calls.join(', '));
+    },
+  },
+  {
     name: 'browse-keep', group: 'General', title: 'Browse keeps its cards when you come back (Back, the location bar, a new theme); Shuffle and the toolbar pick new ones',
     route: 'explore', size: '1000x660',   // small enough that the cards scroll
     async run(t) {

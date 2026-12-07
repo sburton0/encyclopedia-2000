@@ -344,10 +344,13 @@ const server = http.createServer((req, res) => {
         check('…signed as released', signedOk(signature()), signature());
         const after = await hook(LOOK, 'over-after', 20000);
         check(`It starts as ${NEW_VERSION}`, after && isVersion(agentVersion(after.agent), NEW_VERSION), JSON.stringify(after));
-        // What's New is once per feature version (0.5 → 0.6 shows it; 0.6.0 → 0.6.1 doesn't).
-        const feature = (v) => v.split(/[.-]/).slice(0, 2).join('.');
-        if (feature(OLD_VERSION) !== feature(NEW_VERSION)) check('What’s New shows (not a first run)', after?.whatsNew);
-        else check('No What’s New (the same feature version)', after && !after.whatsNew);
+        // What's New shows after updating to the release it's for (WHATS_NEW.version in the app's whats-new.js: 0.6, 0.6.3…),
+        // once; other releases don't change it. (Read from ~/e2k, the code being tested.)
+        const release = (v) => v.split('-')[0].replace(/\.0$/, '');
+        let wn = '';
+        try { wn = (/version: '([\d.]+)'/.exec(fs.readFileSync(path.join(HOME, 'e2k', 'src', 'parts', 'whats-new.js'), 'utf8')) || [])[1] || ''; } catch {}
+        if (release(NEW_VERSION) === wn) check(`What’s New shows (it’s ${wn}’s, and this isn’t a first run)`, after?.whatsNew);
+        else check(`No What’s New (it’s ${wn || '?'}’s, not ${release(NEW_VERSION)}’s)`, after && !after.whatsNew);
         check('The favorite is on the My Articles page', after?.favPage);
         check('The recent titles are in History, under Earlier', after?.history.length === RECENT.length && after.earlier, JSON.stringify(after?.history));
         check('The theme is kept', after?.theme === '"aurora"', after?.theme);

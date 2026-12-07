@@ -370,6 +370,13 @@ async function updateInstalled() {
   if (!source) {
     source = path.join(REPO, 'tools', 'test', 'results', 'lab-update-cache', tag);
     fs.mkdirSync(source, { recursive: true });
+    // A download cut off partway (a run stopped early) is thrown away, rather than reused: each cached file has to be the
+    // size GitHub says. (0.6.3: a 1.4 MB copy of the 126 MB 0.6.2 installer failed every Windows test.)
+    const listed = await exec('gh', ['release', 'view', tag, '-R', 'sburton0/encyclopedia-2000', '--json', 'assets', '-q', '.assets[] | .name + " " + (.size|tostring)']);
+    const sizes = new Map((listed.out || '').split(/\r?\n/).filter(Boolean).map((l) => { const i = l.lastIndexOf(' '); return [l.slice(0, i), Number(l.slice(i + 1))]; }));
+    for (const f of fs.readdirSync(source)) {
+      if (sizes.has(f) && fs.statSync(path.join(source, f)).size !== sizes.get(f)) { console.log(`  ${f} is incomplete; downloading it again`); fs.unlinkSync(path.join(source, f)); }
+    }
     for (const m of ms) {
       if (fs.readdirSync(source).some((f) => OLD[m.platform].test(f))) continue;
       console.log(`Downloading ${tag}'s ${m.platform === 'win32' ? 'installer' : 'Mac zip'} and its blockmap from GitHub...`);
