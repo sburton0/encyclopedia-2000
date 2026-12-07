@@ -5,7 +5,7 @@
 
 A free desktop encyclopedia for Windows, Mac, and Linux, inspired by the CD-ROM reference software of the early 2000s and powered by today's Wikipedia. Articles, pictures, and history come live from Wikipedia, or from an offline library you download, so it works without an internet connection too.
 
-**Version 0.5 is a public beta.** Your feedback shapes what comes next.
+**Encyclopedia 2000 is in public beta.** Your feedback shapes what comes next.
 
 ## Download
 
@@ -15,7 +15,7 @@ Get the newest version from [encyclopedia2000.com](https://encyclopedia2000.com/
 | --- | --- | --- |
 | **Windows** | **Encyclopedia-2000-Installer-….exe** | Recommended. Installs like a normal app, with Start menu and desktop shortcuts and **automatic updates**. Installs in a few seconds; no administrator rights needed. |
 | Windows | **Encyclopedia-2000-Portable-….exe** | Nothing to install. Run it from any folder or a USB stick; it keeps its data in a folder next to itself. On first start it asks whether to check for updates and whether to update automatically, and it updates itself where it is. |
-| **Mac** | **Encyclopedia-2000-….dmg** | Open it and drag Encyclopedia 2000 to Applications. Updates automatically. For Apple Silicon and Intel Macs. (On version 0.4.1 or 0.4.2? Those can't update themselves, so download 0.5 once; updates are automatic again after that.) |
+| **Mac** | **Encyclopedia-2000-….dmg** | Open it and drag Encyclopedia 2000 to Applications. Updates automatically. For Apple Silicon and Intel Macs. (On version 0.4.1 or 0.4.2? Those can't update themselves, so download the newest version once; updates are automatic again after that.) |
 | **Linux** | **Encyclopedia-2000-…-linux-amd64.deb** | For Ubuntu, Debian, Linux Mint, and similar (64-bit). Open it with your software installer, or run `sudo apt install ./` followed by the file name. From 0.6.1 on, it **updates automatically** with the rest of your system (Update Manager or Software Updater). On an older version? Install the new .deb once by hand. |
 | Linux | **encyclopedia-2000.flatpakref** | The Flatpak, for Fedora, Arch, openSUSE, and any Linux with Flatpak. Open it with your software center (Software or Discover), or run `flatpak install` followed by the file name. It's a small file that installs the app from flatpak.encyclopedia2000.com, and the app **updates automatically** with your other apps. The first time, Flatpak may also download the shared parts Electron apps use, from Flathub. |
 
@@ -32,21 +32,26 @@ Encyclopedia 2000 collects no personal information and has no ads or accounts. Y
 ## Features
 
 - **Offline Library** (Tools → Offline Library): download Wikipedia from [Kiwix](https://kiwix.org) and read, search, and explore without an internet connection. Choose the best 220,000 articles with pictures (7 GB) or text only (2.7 GB), or all of Wikipedia (53 GB text only, 127 GB with pictures). Downloads come through Kiwix's mirrors, are checked piece by piece, can be paused, and resume after the app closes. Save the library to any folder or drive; it can be moved later, and a library on a drive that's unplugged opens again by itself when the drive is back.
+- **Open a library file** you already have (a Kiwix `.zim` file): Tools → Offline Library → Open library file…, or **Use my file…** when switching to Offline mode. A library file next to the app (on a USB stick, say) opens by itself.
 - **Online or Offline** (the light in the status bar): **Offline mode** loads nothing from the internet and reads everything from the library; **Use the offline library first** reads from the library even when online (faster, less data). If the internet drops, articles in the library keep working. Offline, the Home screen picks today's discovery and picture from the library, and the Almanac and Timeline use highlights that ship with the app.
 - **Splash screen** with an animated bloom and a startup jingle synthesized live with the Web Audio API (no audio files). Click or press a key to skip.
 - **Home screen**: Picture of the Day at the center, today's featured article, an almanac of events from this date, and the Explore shelf of sections.
 - **Articles**: full Wikipedia articles restyled with a contents rail, related articles, lead picture, and quick facts from the infobox, at Wikipedia's reading width. Links open inside the app; external links open in your browser.
+- **Reading options** (**Aa Reading** in the status bar, or View → Reading Options…): read on a **Light**, **Sepia**, or **Dark** page, in Georgia, Segoe UI, or **Atkinson Hyperlegible** (an easy-to-read font, built in), at the text size you like. The page changes and your theme stays; on a dark page, Wikipedia's own table colors are adjusted and text is kept readable. Tools → Options → Reading adds **Automatic**, which follows your computer's dark mode. Printing always uses a white page.
+- **Download for Offline**: save any article, with its pictures (and, if you like, its sounds and videos), to read without the internet. Or download a whole category at once.
+- **My Articles** (the toolbar, or Ctrl+I for the pane): your **Favorites**, in folders you can drag to arrange; your **Downloaded** articles; and **History**, every article you've read, by day. All of it stays on your computer.
 - **Videos and sounds**: articles play their videos and sounds on the page. The **Media box** in each article's rail shows every picture, video, and sound, with filters, and opens them in a full-size **viewer** with its own controls and credits. A 🔊 button by the title plays the name's pronunciation when Wikipedia has a recording.
 - **Find in Article** (Ctrl+F) highlights every match on the page; **Help → Keyboard Shortcuts** (Ctrl+/) lists every shortcut.
 - **Find**: suggestions as you type, full-text search results with "Did you mean…?" spelling suggestions, and a dropdown of recently viewed articles.
 - **Media**: the Picture of the Day for the past week, Wikimedia Commons' **Media of the Day** (a video chosen each day), and **Featured Sounds**: famous speeches, historic recordings, and music.
 - **Timeline**: highlights, events, births, deaths, and holidays for today's date.
-- **Articles (Explore)**: eight random articles; shuffle for more.
-- **Options** (Tools → Options…, or Ctrl+,): skip the startup screen or its sound, choose which page to start on, remember the window size, set the volume, click sounds, and Read Aloud voice and speed, change the text size and article font, choose metric or imperial units (the Solar System and World Explorer can also switch on their own), turn off animations, clear the recently viewed list, or reset everything.
+- **Browse**: eight random articles, each with its picture; Shuffle for more. Coming back to Browse shows the same eight where you left them.
+- **Options** (Tools → Options…, or Ctrl+,): skip the startup screen or its sound, choose which page to start on, remember the window size, set the volume, click sounds, and Read Aloud voice and speed, change the page color (Light, Sepia, Dark, or Automatic), the text size, and the article font, choose metric or imperial units (the Solar System and World Explorer can also switch on their own), turn off animations, clear the recently viewed list, or reset everything.
 - **Themes** (Tools → Themes): Bloom, Aurora, Sunset, CD-ROM, Ocean, Library, and Classic Gray. Each changes the colors, the Home screen artwork and Explore buttons, and the startup screen.
 - **Volume** button at the right end of the toolbar: one setting for the startup sound, clicks, game sounds, and Read Aloud, with a mute button (also **View → Mute** or Ctrl+M). Scroll over the button to adjust it.
 - **Print Preview** (the toolbar's Print button, File → Print Preview, or Ctrl+P): see the printed pages, choose paper size, orientation, and whether to include pictures, then print or save as PDF. File → Print… (Ctrl+Shift+P) goes straight to the print dialog.
-- **Favorites** in a pane that opens over any screen (Ctrl+I), a **location bar** showing where you are, **Read Aloud** (using your computer's text-to-speech voices, or a Wikipedia volunteer's recorded narration when the article has one), text size, Back and Forward (also Alt+Left and Alt+Right, or mouse side buttons).
+- **Full screen** (View → Full Screen, F11; Ctrl+Cmd+F on a Mac), and an option to use your system's own title bar (Tools → Options → Startup).
+- A **location bar** showing where you are, **Read Aloud** (using your computer's text-to-speech voices, or a Wikipedia volunteer's recorded narration when the article has one), text size, Back and Forward (also Alt+Left and Alt+Right, or mouse side buttons).
 - **Games**: the first section of Activities, with **Star Chart**, a trivia game. Light the stars of six topic constellations (History, Science, Geography, Nature, Arts, People) by answering questions generated live from Wikipedia, earn a medallion for each, then take on the Pole Star. Progress is saved. And **Passport**, flags and capitals of the world: a trip to each continent is eight questions (whose flag, which flag, which capital, whose capital), six right earns its stamp, and all six stamps open the World Tour. Works offline.
 - **World Explorer**: a clickable map of 237 countries and territories, with region filters, search, and Random Country. Each country's card shows its flag, capital, population, area, languages, currency, and government, live from Wikidata. Choosing a region shows its area, population, and a clickable list of its countries.
 - **Activities**: star any game or activity (☆ on its card, or the location bar's **Star** button inside it) and it's listed first, under **★ Starred**.
@@ -62,11 +67,11 @@ Encyclopedia 2000 collects no personal information and has no ads or accounts. Y
 
 Planned for future versions:
 
-- **Reading:** saved articles, a full history of visited articles, more languages, notes and favorites folders, and search improvements
-- **Offline:** opening a library file directly (for a library on a USB stick), and every game and activity working offline
-- **Look and feel:** a refreshed toolbar, a new Nebula theme, and a new logo
-- **Content:** more games and activities, and better Star Chart questions
-- **Platforms:** accessibility improvements, the Microsoft Store, and Flathub for Linux
+- **Languages:** Wikipedia in other languages (starting with Spanish, French, German, and Portuguese), reading an article in another language, and later the interface itself, translated by volunteers
+- **Reading:** a layout for wide windows, opening articles in a new window, notes, and defining a word from Wiktionary
+- **Offline:** more than one offline library, and BitTorrent downloads
+- **Content:** more games and activities, including a museum adventure game, and cities and states in World Explorer
+- **Platforms:** the Microsoft Store and Flathub
 
 ## Building from source
 
