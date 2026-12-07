@@ -1251,6 +1251,38 @@ module.exports = [
     },
   },
   {
+    name: 'reading-library-dark', group: 'Reading', title: 'An offline-library article on a dark page, in Offline mode: dark, readable, its pictures with their light card',
+    route: 'home', needs: 'fixture', env: { E2K_LIBRARY_TEST: '1' },
+    setup: (ctx) => ({ library: ctx.fixtureIn(path.join(ctx.profile, 'Library')), settings: { offlineMode: true } }),
+    async run(t) {
+      await t.js('localStorage.setItem("e2k.readingPage", "\\"dark\\""); E2K.applyPrefs(); E2K.openArticle("Ray Charles");');
+      t.check('Offline, an article opens from the library', await t.waitFor('/Ray Charles/.test(document.querySelector("h1")?.textContent || "") && document.querySelector(".page .text p")', 15000));
+      await t.sleep(2000);
+      const look = await t.js(`const c = getComputedStyle(document.querySelector('.content.article')), x = getComputedStyle(document.querySelector('.content.article .text p'));
+        const img = [...document.querySelectorAll('.content.article .text img, .content.article .media img')].find((i) => i.offsetParent);
+        return { net: document.getElementById('net').textContent.trim(), page: document.documentElement.dataset.page, bg: c.backgroundColor, text: x.color, card: img ? getComputedStyle(img).backgroundColor : 'no picture' };`);
+      t.check('It\'s Offline, on a dark page with light text', /^Offline/.test(look.net) && look.page === 'dark' && look.bg === 'rgb(27, 31, 39)' && look.text === 'rgb(217, 221, 229)', JSON.stringify(look));
+      t.check('…and its pictures have their light card', look.card === 'rgb(243, 243, 239)' || look.card === 'no picture', look.card);
+      await t.shot('library-article-dark');
+    },
+  },
+  {
+    name: 'reading-new-install', group: 'Reading', title: 'A new install: no What\'s New, a light page; Options › Reset All Settings puts a dark page back to Light',
+    route: 'home',
+    async run(t) {
+      await t.waitFor('document.querySelector(".home")', 15000);
+      await t.sleep(3500);   // What's New would show 1.2 seconds after start
+      t.check('A new install: no What\'s New', !(await t.js('return !!document.querySelector(".dialog.whatsnew");')));
+      t.check('…and the page is Light', (await t.js('return document.documentElement.dataset.page;')) === 'light');
+      await t.js('localStorage.setItem("e2k.readingPage", "\\"dark\\""); localStorage.setItem("e2k.articleFont", "\\"hyper\\""); E2K.applyPrefs();');
+      await t.js('E2KOptions.open(E2K, "Privacy"); await new Promise((r) => setTimeout(r, 800));');
+      await t.js('[...document.querySelectorAll(".options .go")].find((b) => /Reset All Settings/.test(b.textContent)).click(); await new Promise((r) => setTimeout(r, 400));');
+      await t.js('[...document.querySelectorAll(".overlay:last-child .go")].find((b) => b.textContent === "Reset").click(); await new Promise((r) => setTimeout(r, 1200));');
+      const after = await t.js('return { page: document.documentElement.dataset.page, font: document.documentElement.dataset.font, saved: localStorage.getItem("e2k.readingPage") };');
+      t.check('Reset All Settings: back to a light page and the classic font', after.page === 'light' && after.font === 'serif' && !after.saved, JSON.stringify(after));
+    },
+  },
+  {
     name: 'reading-dark-article', group: 'Reading', title: 'Dark pages: Wikipedia\'s own colors, pictures, math, and printing',
     route: 'article/Periodic table',
     async run(t) {
