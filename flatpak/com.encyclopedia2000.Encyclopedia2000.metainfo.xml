@@ -74,6 +74,11 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.6.3" date="2026-12-06">
+      <description>
+        <p>Dark mode: read on a Light, Sepia, or Dark page, chosen from Aa Reading in the status bar, with Automatic following your desktop's dark mode. Also a new easy-to-read font (Atkinson Hyperlegible), every Browse article with its picture, and an article's main picture no longer shown twice.</p>
+      </description>
+    </release>
     <release version="0.6.2" date="2026-11-27">
       <description>
         <p>The first version as a Flatpak. It updates with your other apps. Also in 0.6.2: full screen, using a Wikipedia file you already have for Offline mode, the option of your desktop's own title bar, and the complete English Wikipedia library searchable again.</p>
