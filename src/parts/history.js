@@ -137,7 +137,7 @@ E2KParts['history'] = (A) => {
     bar.addEventListener('pointermove', (e) => { if (bar.hasPointerCapture(e.pointerId)) seek(e); });
     au.addEventListener('timeupdate', tick);
     au.addEventListener('play', () => {
-      if ('speechSynthesis' in window) speechSynthesis.cancel();
+      cancelSpeech();
       $$('video, audio').forEach((o) => { if (o !== au) o.pause(); });
       state();
     });
@@ -168,6 +168,7 @@ E2KParts['history'] = (A) => {
     const parts = [A.current.title + '.']
       .concat($$('p, h2, h3, li', text).filter((el) => !el.closest('table, figure, .attrib')).map((el) => el.textContent.replace(/\s+/g, ' ').trim()))
       .filter(Boolean).slice(0, 150);
+    spoke = true;
     speechSynthesis.cancel();
     A.speaking = true;
     parts.forEach((p, i) => {
@@ -182,8 +183,14 @@ E2KParts['history'] = (A) => {
     setIdle('Reading aloud. Press the Read Aloud button again to stop.');
     updateToolbar();
   }
+  // The computer's speech is only touched once something has been spoken. On Linux, any call (even cancel) starts
+  // speech-dispatcher, which then writes its whole voice list to a log in the session's small memory folder, about
+  // 1 MB each time the app starts; screens stop speech whenever they change, so every start did it (found 2026-12-06,
+  // when the lab's Linux machine filled that folder). Options still lists the voices when it's opened.
+  let spoke = false;
+  const cancelSpeech = () => { if (spoke && 'speechSynthesis' in window) speechSynthesis.cancel(); };
   function speechStop() {
-    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    cancelSpeech();
     if (narration) { narration.au.pause(); narration.el.remove(); narration = null; }
     $$('.rmenu').forEach((m) => m.remove());
     if (A.speaking) { A.speaking = false; setIdle(); }
