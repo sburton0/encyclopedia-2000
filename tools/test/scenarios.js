@@ -1704,6 +1704,52 @@ module.exports = [
     },
   },
   {
+    // Kiwix's catalog as it was (linking to the .meta4 list) and as it's been since December 2026 (linking to the library
+    // itself), and answers that aren't a list at all: from a stand-in for Kiwix, updating the library that's installed.
+    name: 'kiwix-links', group: 'Offline library', title: 'A library update from either kind of Kiwix catalog; a bad answer never costs you the library you have',
+    route: 'home', needs: 'fixture', env: { E2K_LIBRARY_TEST: '1', E2K_LIBRARY_CATALOG: 'http://127.0.0.1:18763/catalog' },
+    setup: (ctx) => ({ library: ctx.fixtureIn(path.join(ctx.profile, 'Library')) }),
+    async run(t) {
+      const http = require('http'), crypto = require('crypto');
+      const dir = path.join(t.profile, 'Library'), first = libFiles(dir).find((f) => /\.zim$/.test(f));
+      const data = fs.readFileSync(path.join(dir, first)), P = 4 * 1024 * 1024, base = 'http://127.0.0.1:18763/zim/';
+      const hashes = []; for (let i = 0; i < data.length; i += P) hashes.push(crypto.createHash('sha1').update(data.subarray(i, i + P)).digest('hex'));
+      let mode = '', edition = '', asked = [];
+      const name = () => `wikipedia_en_ray-charles_maxi_${edition}.zim`;
+      const server = http.createServer((q, r) => {
+        asked.push(q.url);
+        if (q.url.startsWith('/catalog')) return r.end(`<feed><entry><name>wikipedia_en_ray-charles</name><flavour>maxi</flavour><updated>${edition}-01T00:00:00Z</updated><link rel="http://opds-spec.org/acquisition/open-access" type="application/x-zim" href="${base}${name()}${mode === 'list' ? '.meta4' : ''}" length="${data.length}" /></entry></feed>`);
+        if (q.url.endsWith('.meta4')) {
+          if (mode === 'page') return r.end('<html><title>Moved</title></html>');
+          if (mode === 'gone') { r.statusCode = 404; return r.end(); }
+          return r.end(`<metalink><file><size>${data.length}</size><pieces length="${P}" type="sha-1">${hashes.map((x) => `<hash>${x}</hash>`).join('')}</pieces><url priority="1">${base}${name()}</url></file></metalink>`);
+        }
+        const m = /bytes=(\d+)-(\d+)/.exec(q.headers.range || '');
+        if (!m) return r.end(data);
+        r.statusCode = 206; r.end(data.subarray(+m[1], +m[2] + 1));
+      });
+      await new Promise((ok) => server.listen(18763, '127.0.0.1', ok));
+      const update = async (how, ed) => {
+        mode = how; edition = ed; asked = [];
+        await t.js('await window.e2k.library.cancel(); await window.e2k.library.catalog(); await window.e2k.library.download("test", {});');
+        let s = await t.lib();
+        for (let i = 0; i < 80 && s.download && s.download.status !== 'error'; i++) { await t.sleep(250); s = await t.lib(); }
+        return { file: s.current?.file, open: !!s.open, error: s.download?.error || '', whole: asked.some((u) => /\.zim$/.test(u)), files: libFiles(dir).filter((f) => /\.zim$/.test(f)).join() };
+      };
+      const ok = (r, f) => r.file === f && r.open && r.files === f && fs.statSync(path.join(dir, f)).size === data.length;
+      try {
+        for (const [how, ed, why] of [['page', '2027-01', 'a web page instead of the list'], ['gone', '2027-02', 'no list there']]) {
+          const r = await update(how, ed);
+          t.check(`${why}: it says so, and the library you have stays, open`, ok(r, first) && !!r.error && !r.whole, JSON.stringify(r));
+        }
+        const now = await update('library', '2027-03');
+        t.check('The catalog as it is now (linking to the library): the new edition installs, and replaces the old', ok(now, 'wikipedia_en_ray-charles_maxi_2027-03.zim'), JSON.stringify(now));
+        const then = await update('list', '2027-04');
+        t.check('…and as it was (linking to the list): too', ok(then, 'wikipedia_en_ray-charles_maxi_2027-04.zim'), JSON.stringify(then));
+      } finally { server.closeAllConnections?.(); server.close(); }
+    },
+  },
+  {
     name: 'interrupt', group: 'Offline library', title: 'The app closes mid-download (like a crash)…',
     route: 'home', env: { E2K_LIBRARY_TEST: KNOTS },
     async run(t) {
@@ -3400,6 +3446,8 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
       const v = await t.js(`const v = document.querySelector('.mview video'); v.muted = true;
         const meta = v.readyState >= 1 || await new Promise((r) => { v.addEventListener('loadedmetadata', () => r(true), { once: true }); v.addEventListener('error', () => r(false), { once: true }); setTimeout(() => r(false), 10000); });
         if (!meta) return { src: v.currentSrc.slice(0, 50), ok: false, err: v.error?.code || 0 };
+        // (Once some of it has loaded, as when a person jumps ahead: a jump in the instant it opens can land back at the start.)
+        for (let i = 0; i < 50 && v.readyState < 3; i++) await new Promise((r) => setTimeout(r, 100));
         const to = v.duration / 2;
         const seeked = await new Promise((r) => { v.addEventListener('seeked', () => r(true), { once: true }); setTimeout(() => r(false), 8000); v.currentTime = to; });
         const frame = seeked && await new Promise((r) => { if (v.readyState >= 2) return r(true); v.addEventListener('loadeddata', () => r(true), { once: true }); setTimeout(() => r(v.readyState >= 2), 5000); });
