@@ -74,6 +74,11 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="0.6.4" date="2026-12-26">
+      <description>
+        <p>Offline libraries download and update again, after a change to Kiwix's catalog stopped them. Your library is also safer during an update: the app makes sure the new one is available before removing the old one to make room.</p>
+      </description>
+    </release>
     <release version="0.6.3" date="2026-12-06">
       <description>
         <p>Dark mode: read on a Light, Sepia, or Dark page, chosen from Aa Reading in the status bar, with Automatic following your desktop's dark mode. Also a new easy-to-read font (Atkinson Hyperlegible), every Browse article with its picture, and an article's main picture no longer shown twice.</p>
