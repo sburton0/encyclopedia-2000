@@ -39,7 +39,7 @@ E2KParts['my-articles-pane'] = (A) => {
     }
     const e = dlEntry(t);
     if (e) return h('span', { class: 'mark done', role: 'img', 'aria-label': 'Downloaded', title: `Downloaded · ${mb(e.size)}. It opens without the internet.`, 'data-mark': t }, markSvg(MARK_DONE));
-    return h('button', { class: 'mark get', title: `Download “${t}”`, 'aria-label': `Download ${t}`, 'data-mark': t, onclick: () => downloadTitle(t) }, markSvg(MARK_GET));
+    return h('button', { class: 'mark get', title: `Download “${E2KLang.show(t)}”`, 'aria-label': `Download ${E2KLang.show(t)}`, 'data-mark': t, onclick: () => downloadTitle(t) }, markSvg(MARK_GET));
   }
   // Progress redraws only the marks, so nothing else in the pane moves (or loses the keyboard focus).
   function refreshMarks() {
@@ -53,16 +53,18 @@ E2KParts['my-articles-pane'] = (A) => {
     }
   }
   // The words searched for, marked in a title.
-  function marked(t) {
+  function marked(ref) {
+    const t = E2KLang.show(ref);
     const q = paneQuery.toLowerCase(), k = q ? t.toLowerCase().indexOf(q) : -1;
     return k < 0 ? [t] : [t.slice(0, k), h('mark', {}, t.slice(k, k + q.length)), t.slice(k + q.length)];
   }
   // A row for an article: its title (opens it), then its download state, then (Recently viewed) ✕ to remove it.
   function artRow(key, t, { star = false, level = 0, mark = true, remove = null } = {}) {
     const row = h('div', { class: 'frow' + (A.current && A.sameTitle(t, A.current.title) ? ' here' : ''), 'data-key': key, style: `--lv:${level}`, draggable: 'true' },
-      h('button', { class: 'lnk' + (star ? '' : ' plain'), title: t, onclick: () => openArticle(t) }, star ? icon('star') : null, h('span', { class: 't' }, marked(t))),
+      h('button', { class: 'lnk' + (star ? '' : ' plain'), title: E2KLang.show(t), onclick: () => openArticle(t) }, star ? icon('star') : null, h('span', { class: 't' }, marked(t)),
+        E2KLang.of(t) === 'en' ? null : h('span', { class: 'lgmark', title: E2KLang.nameOf(E2KLang.of(t)) }, E2KLang.of(t).toUpperCase())),
       mark ? markFor(t) : null,
-      remove ? h('button', { class: 'rx', title: `Remove “${t}” from Recently viewed`, 'aria-label': `Remove ${t} from Recently viewed`, onclick: remove }, '✕') : null);
+      remove ? h('button', { class: 'rx', title: `Remove “${E2KLang.show(t)}” from Recently viewed`, 'aria-label': `Remove ${E2KLang.show(t)} from Recently viewed`, onclick: remove }, '✕') : null);
     dragFrom(row, key);
     return row;
   }
@@ -131,7 +133,7 @@ E2KParts['my-articles-pane'] = (A) => {
   function catRow(c, n) {
     const busy = dlQueue.filter((x) => x.label === c.name).length;
     return h('button', { class: 'fold grp', 'data-key': 'c:' + c.name, 'aria-expanded': String(!!c.open),
-      title: `${c.name}: a Wikipedia category, ${n === 1 ? '1 article' : `${n} articles`} downloaded${busy ? `, ${busy} to go` : ''}`,
+      title: `${E2KLang.show(c.name)}: a Wikipedia category, ${n === 1 ? '1 article' : `${n} articles`} downloaded${busy ? `, ${busy} to go` : ''}`,
       onclick: () => { store.set('dlCategories', dlCats().map((x) => (x.name === c.name ? { ...x, open: !x.open } : x))); drawFavPane(); } },
     h('span', { class: 'tw', 'aria-hidden': 'true' }, c.open ? '▼' : '▶'), icon('stack'), h('span', { class: 't' }, marked(c.name)), h('span', { class: 'c' }, busy ? `${n}/${n + busy}` : String(n)));
   }
@@ -169,7 +171,7 @@ E2KParts['my-articles-pane'] = (A) => {
         const fav = A.isFav();
         body.push(h('div', { class: 'addrow' },
           h('button', { class: 'add', title: fav ? 'Remove from Favorites (Ctrl+D)' : 'Add to Favorites (Ctrl+D)', onclick: () => A.toggleFav() },
-            icon('star'), h('span', {}, fav ? `Remove “${A.current.title}” from Favorites` : `Add “${A.current.title}” to Favorites`)),
+            icon('star'), h('span', {}, fav ? `Remove “${A.current.name}” from Favorites` : `Add “${A.current.name}” to Favorites`)),
           h('button', { class: 'addto', title: fav ? 'Move it to a folder' : 'Add it to a folder', 'aria-label': fav ? 'Move it to a folder' : 'Add it to a folder', 'aria-haspopup': 'menu',
             onclick: (e) => { const t = A.current.title, d = A.current.desc; folderPicker(e.currentTarget.parentElement, t, (id) => { const f = A.addFav(t, d, id); setIdle(`${fav ? 'Moved' : 'Added'} “${t}” to ${f ? `the folder “${f}”` : 'Favorites'}`); }); } }, '▾')));
       }

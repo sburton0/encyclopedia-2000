@@ -5,6 +5,9 @@ window.Wiki = (() => {
   const BASE = 'https://en.wikipedia.org';
   const COMMONS = 'https://commons.wikimedia.org';
   const enc = (title) => encodeURIComponent(String(title).replace(/ /g, '_'));
+  // Articles are named as in src/lang.js: "Moon", or "de:Mond" for one on another Wikipedia. at() gives the Wikipedia
+  // to ask and the title there.
+  const at = (ref) => { const { lang, title } = E2KLang.parse(ref); return { lang, title, base: E2KLang.host(lang) }; };
   const pad = (n) => String(n).padStart(2, '0');
 
   // Whether the internet can be reached. Windows keeps reporting "online" after Wi-Fi or the cable goes while a virtual
@@ -44,8 +47,8 @@ window.Wiki = (() => {
     return as === 'text' ? res.text() : res.json();
   }
 
-  function info(files, prop, pre, extra) {
-    return get(`${BASE}/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=${prop}`
+  function info(files, prop, pre, extra, lang = 'en') {
+    return get(`${E2KLang.host(lang)}/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=${prop}`
       + `&${pre}prop=url|size|mime|timestamp|extmetadata${extra}&${pre}extmetadatafilter=Artist|LicenseShortName|DateTimeOriginal|ImageDescription&${pre}urlwidth=480`
       + `&titles=${encodeURIComponent(files.join('|'))}`)
       .then((r) => {
@@ -163,7 +166,8 @@ window.Wiki = (() => {
   // Runs online() or a copy on this computer for an article: the offline library's (offline()), or a downloaded one
   // (downloaded()), following the rules above. The library comes first; a downloaded copy fills in what it lacks.
   async function article(title, online, offline, downloaded) {
-    const found = (await library()) ? await lib.find(title).catch(() => null) : null;
+    // (The library is English Wikipedia for now, so only an English article is looked for in it.)
+    const found = E2KLang.of(title) === 'en' && (await library()) ? await lib.find(title).catch(() => null) : null;
     const copy = !found && downloads ? await downloads.find(title).catch(() => null) : null;
     if (!found && !copy && offlineMode()) throw Object.assign(new Error('Not in the offline library'), { notInLibrary: true });
     const here = found ? () => offline(found) : copy ? () => downloaded(copy) : null;
@@ -231,21 +235,24 @@ window.Wiki = (() => {
       () => offlineFeatured(date)),
     onThisDay: (date, type = 'all') => feed(() => get(`${BASE}/api/rest_v1/feed/onthisday/${type}/${pad(date.getMonth() + 1)}/${pad(date.getDate())}`),
       async () => ({ offline: true, selected: await savedDay(date) })),
-    summary: (title) => article(title, () => get(`${BASE}/api/rest_v1/page/summary/${enc(title)}?redirect=true`), libSummary, savedSummary),
+    summary: (ref) => article(ref, () => get(`${at(ref).base}/api/rest_v1/page/summary/${enc(at(ref).title)}?redirect=true`), libSummary, savedSummary),
     // If the article service keeps failing, the same article (the same kind of page) from Wikipedia's other one.
-    html: (title) => article(title, () => get(`${BASE}/api/rest_v1/page/html/${enc(title)}?redirect=true`, 'text').catch((e) => {
+    html: (ref) => article(ref, () => get(`${at(ref).base}/api/rest_v1/page/html/${enc(at(ref).title)}?redirect=true`, 'text').catch((e) => {
       if (!(e.status >= 500)) throw e;
-      return get(`${BASE}/w/api.php?action=parse&page=${encodeURIComponent(title)}&prop=text&parsoid=1&redirects=1&format=json&formatversion=2&origin=*`)
+      return get(`${at(ref).base}/w/api.php?action=parse&page=${encodeURIComponent(at(ref).title)}&prop=text&parsoid=1&redirects=1&format=json&formatversion=2&origin=*`)
         .then((r) => { if (!r.parse?.text) throw e; return r.parse.text; });
     }), libHtml, savedHtml),
     // Online, a title that redirects to a section of another article ("Michael Jackson's finances" → Earnings): that
     // section's anchor, or ''. (The page service follows the redirect but drops the section.)
-    redirectSection: (title) => get(`${BASE}/w/api.php?action=query&redirects=1&titles=${encodeURIComponent(title)}&format=json&formatversion=2&origin=*`)
+    redirectSection: (ref) => get(`${at(ref).base}/w/api.php?action=query&redirects=1&titles=${encodeURIComponent(at(ref).title)}&format=json&formatversion=2&origin=*`)
       .then((r) => (r.query?.redirects || []).map((x) => x.tofragment || '').filter(Boolean).pop() || '', () => ''),
-    // Every picture, video, and sound in an article, in the order they appear.
-    mediaList: (title) => article(title, () => get(`${BASE}/api/rest_v1/page/media-list/${enc(title)}?redirect=true`), libMedia, savedMedia),
-    // Size, length, file address, a still picture, and the credit for up to 50 files ("File:…" titles).
-    fileInfo: (files) => info(files, 'imageinfo', 'ii', ''),
+    // Every picture, video, and sound in an article, in the order they appear. (Files are named "File:…" whatever the
+    // article's language calls them.)
+    mediaList: (ref) => article(ref, () => get(`${at(ref).base}/api/rest_v1/page/media-list/${enc(at(ref).title)}?redirect=true`), libMedia, savedMedia)
+      .then((m) => ({ ...m, items: (m.items || []).map((i) => ({ ...i, title: E2KLang.file(at(ref).lang, i.title) })) })),
+    // Size, length, file address, a still picture, and the credit for up to 50 files ("File:…" titles), asked of the
+    // article's own Wikipedia: some files are only there, not on Commons.
+    fileInfo: (files, lang = 'en') => info(files, 'imageinfo', 'ii', '', lang),
     // The same, plus the versions Commons has converted each video or sound into (smaller sizes, WebM, MP3).
     videoInfo: (files) => info(files, 'videoinfo', 'vi', '|derivatives'),
     // The current text of pages on Wikimedia Commons, by title (Media of the Day, the featured sounds lists).
@@ -276,37 +283,42 @@ window.Wiki = (() => {
     // Wikipedia's spelling suggestion for a search ("napolean" -> "napoleon"), or '' if it has none.
     spelling: (q) => (libraryFirst() ? Promise.resolve('') : get(`${BASE}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srinfo=suggestion&srprop=&srlimit=1&format=json&formatversion=2&origin=*`)
       .then((r) => r.query?.searchinfo?.suggestion || '', () => '')),
-    pageUrl: (title) => `${BASE}/wiki/${enc(title)}`,
+    pageUrl: (ref) => `${at(ref).base}/wiki/${enc(at(ref).title)}`,
     // Download a Category (online only). An article's categories (not the hidden, maintenance ones), each with how
     // many articles it holds: [{ name, count }].
-    async categories(title) {
-      const api = `${BASE}/w/api.php?action=query&format=json&formatversion=2&origin=*`;
+    // (A category is named like an article: "de:Erdmond" is one on German Wikipedia.)
+    async categories(ref) {
+      const { lang, title, base } = at(ref);
+      const api = `${base}/w/api.php?action=query&format=json&formatversion=2&origin=*`;
       const r = await get(`${api}&prop=categories&clshow=!hidden&cllimit=50&redirects=1&titles=${encodeURIComponent(title)}`);
       const cats = (r.query?.pages?.[0]?.categories || []).map((c) => c.title);
       if (!cats.length) return [];
       const info = await get(`${api}&prop=categoryinfo&titles=${encodeURIComponent(cats.join('|'))}`);
       const n = Object.fromEntries((info.query?.pages || []).map((p) => [p.title, p.categoryinfo?.pages || 0]));
-      return cats.map((c) => ({ name: c.replace(/^Category:/, ''), count: n[c] || 0 })).filter((c) => c.count > 0);
+      return cats.map((c) => ({ name: E2KLang.ref(lang, c.replace(/^[^:]+:/, '')), count: n[c] || 0 })).filter((c) => c.count > 0);
     },
     // The articles in a category (not its subcategories), up to `max`.
-    async categoryMembers(name, max = 2000) {
+    async categoryMembers(ref, max = 2000) {
+      const { lang, title: name, base } = at(ref);
       const out = [];
       let cont = '';
       do {
-        const r = await get(`${BASE}/w/api.php?action=query&format=json&formatversion=2&origin=*&list=categorymembers&cmtype=page&cmnamespace=0&cmlimit=500`
+        const r = await get(`${base}/w/api.php?action=query&format=json&formatversion=2&origin=*&list=categorymembers&cmtype=page&cmnamespace=0&cmlimit=500`
           + `&cmtitle=${encodeURIComponent('Category:' + name)}${cont ? `&cmcontinue=${encodeURIComponent(cont)}` : ''}`);
-        out.push(...(r.query?.categorymembers || []).map((m) => m.title));
+        out.push(...(r.query?.categorymembers || []).map((m) => E2KLang.ref(lang, m.title)));
         cont = r.continue?.cmcontinue || '';
       } while (cont && out.length < max);
       return out.slice(0, max);
     },
     // How often each article was read over the last 30 days ({ title: views }), 50 titles a request.
-    async pageviews(titles) {
+    // (All from one category, so all in one language.)
+    async pageviews(refs) {
+      const { lang, base } = at(refs[0] || ''), titles = refs.map((r) => at(r).title);
       const views = {};
       for (let i = 0; i < titles.length; i += 50) {
-        const r = await get(`${BASE}/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=pageviews&pvipdays=30`
+        const r = await get(`${base}/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=pageviews&pvipdays=30`
           + `&titles=${encodeURIComponent(titles.slice(i, i + 50).join('|'))}`);
-        for (const p of r.query?.pages || []) views[p.title] = Object.values(p.pageviews || {}).reduce((a, b) => a + (b || 0), 0);
+        for (const p of r.query?.pages || []) views[E2KLang.ref(lang, p.title)] = Object.values(p.pageviews || {}).reduce((a, b) => a + (b || 0), 0);
       }
       return views;
     },

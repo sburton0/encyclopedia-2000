@@ -1129,3 +1129,6 @@ mark.fh.cur { background: var(--orange); color: #1a1000; box-shadow: 0 0 0 2px v
   .sc-choice.wrong { border-style: dashed !important; }
   :focus-visible { outline: 2px solid Highlight !important; outline-offset: 1px; }
 }
+
+/* An article on another Wikipedia, in the My Articles lists: its language, small, after its title (src/lang.js). */
+.lgmark { flex: none; margin-left: 8px; padding: 0 5px 1px; border: 1px solid currentColor; opacity: .65; font: 600 10px "Segoe UI"; letter-spacing: .3px; vertical-align: 2px; }

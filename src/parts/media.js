@@ -33,7 +33,7 @@ E2KParts.media = (A) => {
   // The article's media in page order. Recordings that read the whole article aloud are left out (they belong
   // with Read Aloud), and so are the small icons Wikipedia keeps out of its own galleries.
   async function articleMedia(title) {
-    const items = [], spoken = [];
+    const items = [], spoken = [], lang = E2KLang.of(title);
     for (const it of (await Wiki.mediaList(title)).items || []) {
       const caption = (it.caption?.text || '').trim();
       if (it.type === 'audio' && it.audio_type === 'spoken') spoken.push({ file: it.title });
@@ -50,7 +50,7 @@ E2KParts.media = (A) => {
     // The others' details from Commons. Without them (offline, say) those videos and sounds are left out.
     const ask = av.filter((m) => !m.info), info = {};
     for (let i = 0; i < ask.length; i += 50) {
-      try { Object.assign(info, await Wiki.fileInfo(ask.slice(i, i + 50).map((m) => m.file))); } catch {}
+      try { Object.assign(info, await Wiki.fileInfo(ask.slice(i, i + 50).map((m) => m.file), lang)); } catch {}
     }
     for (const m of av) {
       const ii = m.info || info[m.file];
@@ -68,16 +68,17 @@ E2KParts.media = (A) => {
       }
     }
     const out = items.filter((m) => m.type === 'image' || m.src);
-    out.spoken = await narrationOf(spoken).catch(() => []);
+    for (const m of out) m.lang = lang;
+    out.spoken = await narrationOf(spoken, lang).catch(() => []);
     return out;
   }
 
   // A volunteer's recording of the whole article (Spoken Wikipedia), in its parts: where to play each one, how long
   // it is, who read it, and when.
-  async function narrationOf(parts) {
+  async function narrationOf(parts, lang = 'en') {
     if (!parts.length) return [];
     parts.sort((a, b) => a.file.localeCompare(b.file, 'en', { numeric: true }));
-    const info = await Wiki.fileInfo(parts.map((p) => p.file));
+    const info = await Wiki.fileInfo(parts.map((p) => p.file), lang);
     const out = [];
     for (const p of parts) {
       const ii = info[p.file];
@@ -315,7 +316,7 @@ E2KParts.media = (A) => {
       credit.textContent = m.credit || '';
       if (m.credit === undefined) {
         m.credit = '';
-        Wiki.fileInfo([m.file]).then((info) => { m.credit = creditOf(info[m.file]); if (items[at] === m) credit.textContent = m.credit; }, () => {});
+        Wiki.fileInfo([m.file], m.lang).then((info) => { m.credit = creditOf(info[m.file]); if (items[at] === m) credit.textContent = m.credit; }, () => {});
       }
     }
 

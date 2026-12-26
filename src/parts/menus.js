@@ -10,7 +10,7 @@ E2KParts['menus'] = (A) => {
   function favMenu(list) {
     const out = list.slice(0, 40).map((n) => (n.items
       ? [n.folder, { sub: n.items.length ? favMenu(n.items) : [['(Empty)', null, '', null, true]] }]
-      : [n.title, () => openArticle(n.title)]));
+      : [E2KLang.show(n.title), () => openArticle(n.title)]));
     if (list.length > 40) out.push('-', [`All ${list.length}…`, 'myfavs']);
     return out;
   }

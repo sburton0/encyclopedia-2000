@@ -198,7 +198,7 @@ E2KParts['my-articles-page'] = (A) => {
       const catBtn = (k, label, n, ic) => { const b = railLink('', () => go2('downloaded', k)); b.replaceChildren(icon(ic), h('span', { class: 't' }, label), h('span', { class: 'n' }, String(n))); b.classList.add('mfold'); b.classList.toggle('on', (st.sub || 'all') === k); if (k.startsWith('cat:')) b.dataset.key = 'c:' + k.slice(4); return b; };
       const inCat = new Set(cats.flatMap((c) => A.catDownloaded(c).map((t) => t.toLowerCase())));
       const catRail = cats.length ? [h('h4', {}, 'Categories'), catBtn('all', 'All downloaded', A.dlList.length, 'download'),
-        ...cats.map((c) => catBtn('cat:' + c.name, c.name, A.catDownloaded(c).length, 'stack')),
+        ...cats.map((c) => catBtn('cat:' + c.name, E2KLang.show(c.name), A.catDownloaded(c).length, 'stack')),
         catBtn('loose', 'Not in a category', A.dlList.filter((e) => !inCat.has(e.title.toLowerCase())).length, 'download'), h('hr')] : [];
       return [...catRail, h('h4', {}, 'Sort by'), sortBtn('date', 'Date downloaded'), sortBtn('size', 'Size'), sortBtn('name', 'Name'), h('hr'),
         h('p', { class: 'mstat' }, h('b', {}, String(A.dlList.length)), ` ${A.dlList.length === 1 ? 'article' : 'articles'}, ${mb(total)}`),
@@ -214,11 +214,11 @@ E2KParts['my-articles-page'] = (A) => {
       let list = A.dlList.filter((e) => (!st.query || e.title.toLowerCase().includes(st.query))
         && (cat ? cat.titles.some((t) => A.sameTitle(t, e.title)) : sub === 'loose' ? !inCat.has(e.title.toLowerCase()) : true));
       if (cat) {
-        setCrumbs([cat.name]);
-        pg.setTitle(cat.name, `A Wikipedia category · ${list.length === 1 ? '1 article' : `${list.length} articles`} downloaded · ${mb(list.reduce((n, e) => n + (e.size || 0), 0))}`);
+        setCrumbs([E2KLang.show(cat.name)]);
+        pg.setTitle(E2KLang.show(cat.name), `A Wikipedia category · ${list.length === 1 ? '1 article' : `${list.length} articles`} downloaded · ${mb(list.reduce((n, e) => n + (e.size || 0), 0))}`);
       }
-      list = [...list].sort(st.sort === 'size' ? (a, b) => (b.size || 0) - (a.size || 0) : st.sort === 'name' ? (a, b) => a.title.localeCompare(b.title) : (a, b) => (a.at < b.at ? 1 : -1));
-      const head = h('div', { class: 'mhead' }, h('b', {}, st.query ? 'Found' : cat ? cat.name : sub === 'loose' ? 'Not in a category' : 'Downloaded'), h('span', {}, `${list.length === 1 ? '1 article' : `${list.length} articles`}`),
+      list = [...list].sort(st.sort === 'size' ? (a, b) => (b.size || 0) - (a.size || 0) : st.sort === 'name' ? (a, b) => E2KLang.show(a.title).localeCompare(E2KLang.show(b.title)) : (a, b) => (a.at < b.at ? 1 : -1));
+      const head = h('div', { class: 'mhead' }, h('b', {}, st.query ? 'Found' : cat ? E2KLang.show(cat.name) : sub === 'loose' ? 'Not in a category' : 'Downloaded'), h('span', {}, `${list.length === 1 ? '1 article' : `${list.length} articles`}`),
         cat ? h('button', { class: 'go mcatdel', onclick: () => A.deleteCategory(cat.name) }, 'Delete Downloads…') : null);
       const rows = list.map((e) => artPageRow('d:' + e.title, e.title, { mark: false, extra: h('span', { class: 'msize' }, `${mb(e.size || 0)} · ${new Date(e.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`),
         remove: () => deleteDownloads([e.title]), removeLabel: `Delete the download of “${e.title}”` }));
@@ -280,21 +280,21 @@ E2KParts['my-articles-page'] = (A) => {
     }
     // ----- rows and the selection bar -----
     function artPageRow(key, t, { lead = null, star = false, mark = true, where = '', extra = null, remove = null, removeLabel = '', key2 = '' } = {}) {
-      const i = A.infoOf(t) || A.dlEntry(t);
+      const i = A.infoOf(t) || A.dlEntry(t), name = E2KLang.show(t), lang = E2KLang.of(t);
       if (!i) wantInfo(t);
       const selKey = key2 || key;
-      const box = h('input', { type: 'checkbox', 'aria-label': `Select ${t}`, checked: st.sel.has(selKey),
+      const box = h('input', { type: 'checkbox', 'aria-label': `Select ${name}`, checked: st.sel.has(selKey),
         onchange: (e) => { if (e.target.checked) st.sel.add(selKey); else st.sel.delete(selKey); row.classList.toggle('sel', e.target.checked); updateSel(); } });
       const row = h('div', { class: 'mrow' + (st.sel.has(selKey) ? ' sel' : ''), 'data-key': key, 'data-title': t, draggable: 'true' },
         h('label', { class: 'chk' }, box),
         lead,
         i?.thumb ? h('i', { class: 'th', style: bg(i.thumb) }) : h('i', { class: 'th ph' }, icon('book')),
-        h('div', { class: 'mtx' }, h('button', { class: 'mlink', title: t, onclick: () => openArticle(t) }, t),
+        h('div', { class: 'mtx' }, h('button', { class: 'mlink', title: name, onclick: () => openArticle(t) }, name, ...(lang === 'en' ? [] : [h('span', { class: 'lgmark' }, E2KLang.nameOf(lang))])),
           h('span', { class: 'md' }, i?.desc || ''), where ? h('span', { class: 'mwhere' }, icon('folder'), where) : null),
         extra,
         star ? h('span', { class: 'mstar', title: 'In Favorites', role: 'img', 'aria-label': 'In Favorites' }, icon('star')) : null,
         mark ? A.markFor(t) : null,
-        remove ? h('button', { class: 'rx', title: removeLabel || `Remove “${t}” from Favorites`, 'aria-label': removeLabel || `Remove ${t} from Favorites`, onclick: remove }, '✕') : null);
+        remove ? h('button', { class: 'rx', title: E2KLang.text(removeLabel) || `Remove “${name}” from Favorites`, 'aria-label': E2KLang.text(removeLabel) || `Remove ${name} from Favorites`, onclick: remove }, '✕') : null);
       A.dragFrom(row, key, () => (st.sel.has(selKey) ? [...st.sel].map((k) => (st.view === 'history' ? 'r:' + k.replace(/@\d+$/, '') : k)) : null));
       return row;
     }

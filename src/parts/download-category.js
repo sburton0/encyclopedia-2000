@@ -28,7 +28,7 @@ E2KParts['download-category'] = (A) => {
     const radios = cats.map((c) => {
       const big = c.count > CAT_TOO_BIG;
       const input = h('input', { type: 'radio', name: 'cat', value: c.name, checked: c === pick, disabled: big, onchange: () => { pick = c; update(); } });
-      return h('label', { class: 'scr' + (big ? ' off' : '') }, input, h('b', {}, c.name),
+      return h('label', { class: 'scr' + (big ? ' off' : '') }, input, h('b', {}, E2KLang.show(c.name)),
         h('span', { class: 'n' }, `${c.count.toLocaleString()} article${c.count === 1 ? '' : 's'}${big ? '' : ` · ${mb(n(c) * each)}`}`),
         big ? h('small', {}, `Too big to download (over ${CAT_TOO_BIG.toLocaleString()} articles). Try a smaller category.`)
           : c.count > CAT_MAX ? h('small', {}, `Over ${CAT_MAX} articles: downloads the ${CAT_MAX} most read.`) : null);
@@ -45,7 +45,7 @@ E2KParts['download-category'] = (A) => {
       vids.disabled = !pics.checked;
       // The folder: a new one named after the category, or one that's there.
       const want = folderSel.value;
-      const opts = [['new', `New folder “${pick.name}”`]];
+      const opts = [['new', `New folder “${E2KLang.show(pick.name)}”`]];
       A.walkFavs(A.favs(), (x, path) => { if (x.items) opts.push([x.id, '\u2003'.repeat(path.length) + x.folder]); });
       folderSel.replaceChildren(...opts.map(([v, l]) => h('option', { value: v }, l)));
       folderSel.value = opts.some(([v]) => v === want) ? want : 'new';
@@ -55,7 +55,7 @@ E2KParts['download-category'] = (A) => {
     }
     update();
     A.dialog('Download a Category', 'Download the articles in a category', [
-      `“${title}” is in these Wikipedia categories. Pick one to download its articles, so they open without the internet.`,
+      `“${E2KLang.show(title)}” is in these Wikipedia categories. Pick one to download its articles, so they open without the internet.`,
       list,
       h('div', { class: 'scopts' },
         h('label', {}, pics, picsLabel),
@@ -85,7 +85,7 @@ E2KParts['download-category'] = (A) => {
       let f = folder !== 'new' && A.folderAt(root, folder);
       if (!f) {
         const id = Math.random().toString(36).slice(2, 10);
-        root.splice(A.afterFolders(root), 0, { folder: cat.name.slice(0, 80), id, open: false, items: [] });
+        root.splice(A.afterFolders(root), 0, { folder: E2KLang.show(cat.name).slice(0, 80), id, open: false, items: [] });
         f = A.folderAt(root, id);
       }
       for (const t of titles) { const old = A.favAt(root, t); if (old) old.list.splice(old.i, 1); }
@@ -131,7 +131,7 @@ E2KParts['download-category'] = (A) => {
       A.drawFavPane();
       refreshMyPage();
     };
-    A.dialog('Delete Downloads', `Delete the downloads of “${name}”?`, [
+    A.dialog('Delete Downloads', `Delete the downloads of “${E2KLang.show(name)}”?`, [
       `${es.length === 1 ? '1 article' : `${es.length} articles`}, ${mb(size)}. They still open when you’re online. Favorites among them stay favorites.`],
     [['Delete Downloads', go4, true], ['Cancel']]);
   }

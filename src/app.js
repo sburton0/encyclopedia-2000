@@ -220,8 +220,9 @@
   // ---------- status bar ----------
   const statusEl = $('#status');
   let statusIdle = 'Ready';
+  // (Messages name articles; one on another Wikipedia is shown without its language prefix.)
   function setStatus(msg, busy = false) {
-    statusEl.textContent = msg;
+    statusEl.textContent = E2KLang.text(msg);
     $('.statusbar').classList.toggle('busy', busy);
   }
   function setIdle(msg = 'Ready') { statusIdle = msg; setStatus(msg); }
@@ -337,7 +338,7 @@
     if (SECTIONS[name]) return [home, { label: SECTIONS[name], r: name }];
     if (name === 'random') return [home, { label: 'Random article' }];
     if (name === 'search') return [home, { label: 'Search' }, { label: `“${arg}”`, r }];
-    if (name === 'article') return [...(from || [home, { label: 'Browse', r: 'explore' }]), { label: splitSection(arg)[0], r }];
+    if (name === 'article') return [...(from || [home, { label: 'Browse', r: 'explore' }]), { label: E2KLang.show(splitSection(arg)[0]), r }];
     if (name === 'game') return [home, { label: 'Activities', r: 'activities' }, { label: E2KGames.get(arg)?.name || arg, r }];
     if (name === 'activity') return [home, { label: 'Activities', r: 'activities' }, { label: E2KActivities.get(arg)?.name || arg, r }];
     if (name === 'myarticles') { const v = arg.split('/')[0]; return [home, { label: 'My Articles', r: 'myarticles/favorites' }, { label: { downloaded: 'Downloaded', history: 'History' }[v] || 'Favorites', r: 'myarticles/' + (v || 'favorites') }]; }
@@ -576,10 +577,10 @@
   }
 
   // ---------- article ----------
-  const DROP_SECTIONS = /^(references|notes|citations|sources|bibliography|further reading|external links|footnotes|works cited|notes and references|references and notes|explanatory notes)$/i;
-  const SKIP_NS = /^(File|Image|Special|Help|Wikipedia|Template|Template talk|Category|Portal|Talk|User|User talk|Draft|Module|MediaWiki|Book|TimedText):/i;
-
-  function cleanArticle(html) {
+  // The article's language (src/lang.js) says which closing sections to leave out and what its files and other pages are
+  // called; links in it lead to articles in the same language.
+  function cleanArticle(html, lang = 'en') {
+    const RULES = E2KLang.rules(lang);
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const body = doc.body;
     // A recording of the subject's name, from the introduction or a footnote it points to (many articles keep the
@@ -635,8 +636,14 @@
     ].join(',')).forEach((n) => n.remove());
 
     body.querySelectorAll('h2').forEach((h2) => {
-      if (DROP_SECTIONS.test(h2.textContent.trim())) (h2.closest('section') || h2).remove();
+      if (RULES.DROP.test(h2.textContent.trim())) (h2.closest('section') || h2).remove();
     });
+    // Other Wikipedias often keep these a level down (French "Voir aussi › Liens externes"); a section left with only
+    // its heading goes too.
+    if (lang !== 'en') {
+      body.querySelectorAll('h3').forEach((h3) => { if (RULES.DROP.test(h3.textContent.trim())) (h3.closest('section') || h3).remove(); });
+      body.querySelectorAll('section').forEach((s) => { const h2 = s.querySelector('h2'); if (h2 && !s.querySelector('img, table, video') && s.textContent.trim() === h2.textContent.trim()) s.remove(); });
+    }
 
     // Infobox -> quick facts
     const facts = [];
@@ -646,8 +653,12 @@
       const im = ib.querySelector('img');
       if (im) infoImg = https(im.getAttribute('src'));
       for (const tr of ib.querySelectorAll('tr')) {
-        const th = tr.querySelector('th');
-        const td = tr.querySelector('td');
+        // (Rows of a table inside a fact are part of that fact, not facts of their own: Spanish "Magnitud aparente".)
+        if (lang !== 'en' && tr.closest('table') !== ib) continue;
+        // (German fact boxes are often rows of two plain cells: the first is the name.)
+        const pair = lang !== 'en' && !tr.querySelector('th, table') && tr.cells.length === 2 && !tr.cells[0].querySelector('img') ? tr.cells : null;
+        const th = pair ? pair[0] : tr.querySelector('th');
+        const td = pair ? pair[1] : tr.querySelector('td');
         if (!th || !td) continue;
         const k = th.textContent.replace(/\s+/g, ' ').trim();
         const cell = td.cloneNode(true);
@@ -670,6 +681,7 @@
             prev.nodeValue = prev.nodeValue.replace(/\s*\($/, ''); next.nodeValue = next.nodeValue.slice(1); el.remove();
           }
         });
+        if (lang !== 'en') { cell.querySelectorAll('td, th').forEach((el) => el.append(' ')); cell.querySelectorAll('tr').forEach((el) => el.append('; ')); }
         cell.querySelectorAll('br').forEach((br) => br.replaceWith('; '));
         cell.querySelectorAll('li, div, p').forEach((el) => el.append('; '));
         let v = cell.textContent.replace(/\[(\d+|[a-z])\]/g, '').replace(/\s+/g, ' ').replace(/(\s*;\s*)+/g, '; ').replace(/^[;\s]+|[;\s]+$/g, '').trim();
@@ -702,16 +714,18 @@
         try { t = decodeURIComponent(raw).replace(/_/g, ' '); } catch { t = raw.replace(/_/g, ' '); }
         // A link to a section of an article ("Moon#Orbit") opens it there.
         if (frag) { try { a.dataset.section = decodeURIComponent(frag); } catch { a.dataset.section = frag; } }
-        if (/^(File|Image):/i.test(t)) {
+        if (RULES.FILE.test(t)) {
           a.setAttribute('href', '#');
-          a.dataset.file = t;
-        } else if (!t || SKIP_NS.test(t) || a.classList.contains('new') || href.includes('redlink=1')) {
+          a.dataset.file = E2KLang.file(lang, t);
+        } else if (!t || RULES.SKIP.test(t) || a.classList.contains('new') || href.includes('redlink=1')) {
           a.replaceWith(...a.childNodes);
         } else {
           a.setAttribute('href', '#');
-          a.dataset.title = t;
+          a.dataset.title = E2KLang.ref(lang, t);
           a.removeAttribute('title');
-          if (related.length < 8 && !related.includes(t) && !a.closest('figure, table') && !/^\d+$/.test(t)) related.push(t);
+          // (Not years; nor, elsewhere, days of the year, which open every biography: "14. März", "18 aprile", "14 de marzo".)
+          const day = lang !== 'en' && /^\d{1,2}(\.|º|°|er)? (de )?\p{L}+$/u.test(t);
+          if (related.length < 8 && !related.includes(a.dataset.title) && !a.closest('figure, table') && !/^\d+$/.test(t) && !day) related.push(a.dataset.title);
         }
       } else if (/^(https?:)?\/\//.test(href)) {
         a.dataset.ext = https(href);
@@ -727,7 +741,7 @@
       if ((img.getAttribute('alt') || '').trim()) return;
       const cap = img.closest('figure')?.querySelector('figcaption')?.textContent.trim();
       const file = img.closest('a[data-file]')?.dataset.file || decodeURIComponent((img.getAttribute('resource') || '').split('/').pop() || '');
-      const name = cap || file.replace(/^(File|Image):/i, '').replace(/\.\w{3,4}$/, '').replace(/_/g, ' ').trim()
+      const name = cap || file.replace(RULES.FILE, '').replace(/\.\w{3,4}$/, '').replace(/_/g, ' ').trim()
         || (img.getAttribute('usemap') ? 'Timeline chart' : 'Picture');
       img.setAttribute('alt', name.length > 150 ? name.slice(0, 148) + '…' : name);
     });
@@ -787,7 +801,9 @@
     const speakBtn = bandBtn('Read Aloud', () => toggleSpeak(), 'read');
     const wikiBtn = bandBtn('View on Wikipedia', null, 'ext');
     const dl = downloadButton();
-    const pg = shell({ title, tools: [speakBtn, dl.el, favBtn, wikiBtn], article: true });
+    const lang = E2KLang.of(title);
+    const pg = shell({ title: E2KLang.show(title), tools: [speakBtn, dl.el, favBtn, wikiBtn], article: true });
+    pg.text.lang = lang;   // for screen readers' voices, hyphens, and quotation marks
     pg.text.append(loading('Retrieving article…'));
     if (!mount(pg.root, token)) return;
     setStatus(`Retrieving “${title}”…`, true);
@@ -801,8 +817,9 @@
     const sum = await Wiki.summary(title);
     mark('summary');
     if (!live(token)) return;
-    const name = sum.titles?.normalized || title;
-    const canon = sum.titles?.canonical || name.replace(/ /g, '_');
+    // name is what's shown; ref is what it's kept as (Favorites, History, downloads): see src/lang.js.
+    const name = sum.titles?.normalized || E2KLang.show(title), ref = E2KLang.ref(lang, name);
+    const canon = E2KLang.ref(lang, sum.titles?.canonical || name.replace(/ /g, '_'));
     pg.setTitle(name, sum.description);
     setHere(name);
     wikiBtn.onclick = () => window.e2k.openExternal(Wiki.pageUrl(canon));
@@ -810,14 +827,14 @@
     const html = await htmlP;
     mark('html');
     if (!live(token)) return;
-    const { nodes, facts, toc, related, infoImg, pron, decor } = cleanArticle(html);
+    const { nodes, facts, toc, related, infoImg, pron, decor } = cleanArticle(html, lang);
     mark('cleaned');
     if (pron) pg.titleRow.append(pronButton(name, pron));
 
-    current = { title: name, desc: sum.description || '', thumb: sum.thumbnail?.source || '', favBtn, speakBtn, dl };
+    current = { title: ref, name, lang, desc: sum.description || '', thumb: sum.thumbnail?.source || '', favBtn, speakBtn, dl };
     dl.refresh();
-    addRecent(name);
-    store.set('lastArticle', name);
+    addRecent(ref);
+    store.set('lastArticle', ref);
 
     const attrib = h('div', { class: 'attrib' },
       'This article uses material from the Wikipedia article ', h('a', { href: '#', 'data-ext': Wiki.pageUrl(canon) }, `“${name}”`),
@@ -853,7 +870,7 @@
     const tocSec = railSection('In this article', `${tocLinks.length} sections`, tocLinks);
     pg.railIn.append(tocSec);
     if (related.length) {
-      pg.railIn.append(railSection('Related articles', `${related.length} articles`, related.map((t) => railLink(t, () => openArticle(t, linkFrom()), 'sub'))));
+      pg.railIn.append(railSection('Related articles', `${related.length} articles`, related.map((t) => railLink(E2KLang.show(t), () => openArticle(t, linkFrom()), 'sub'))));
     }
     mediaBox(mediaP, token).then((box) => { if (box && live(token)) tocSec.after(box); }, () => {});
     // Back to the top: a small button at the bottom right, once the article has been scrolled down a screen or so.

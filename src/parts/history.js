@@ -165,7 +165,7 @@ E2KParts['history'] = (A) => {
         'On Ubuntu and Debian, install them with “sudo apt install speech-dispatcher espeak-ng”, then restart Encyclopedia 2000.']);
       return;
     }
-    const parts = [A.current.title + '.']
+    const parts = [A.current.name + '.']
       .concat($$('p, h2, h3, li', text).filter((el) => !el.closest('table, figure, .attrib')).map((el) => el.textContent.replace(/\s+/g, ' ').trim()))
       .filter(Boolean).slice(0, 150);
     spoke = true;
@@ -175,8 +175,12 @@ E2KParts['history'] = (A) => {
       const u = new SpeechSynthesisUtterance(p);
       u.volume = Math.sqrt(E2KAudio.level()); // speech volume is already perceptual, so use the slider position
       u.rate = store.get('rate', 1);
-      const voice = speechSynthesis.getVoices().find((v) => v.voiceURI === store.get('voice', ''));
+      // The voice from Options reads English; another language gets one of its own (or its accent, from the system).
+      const lang = A.current?.lang || 'en', voices = speechSynthesis.getVoices();
+      const chosen = voices.find((v) => v.voiceURI === store.get('voice', ''));
+      const voice = lang === 'en' || chosen?.lang.toLowerCase().startsWith(lang) ? chosen : voices.find((v) => v.lang.toLowerCase().startsWith(lang));
       if (voice) u.voice = voice;
+      if (lang !== 'en') u.lang = voice ? voice.lang : lang;
       if (i === parts.length - 1) u.onend = () => { A.speaking = false; updateToolbar(); };
       speechSynthesis.speak(u);
     });

@@ -22,7 +22,9 @@ const crypto = require('crypto');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 
-const REST = 'https://en.wikipedia.org/api/rest_v1/page/';
+const Lang = require('./src/lang.js');   // how articles in other languages are named ("de:Mond")
+
+const rest = (lang) => `${Lang.host(lang)}/api/rest_v1/page/`;
 const dir = () => path.join(app.getPath('userData'), 'Downloaded');
 const indexFile = () => path.join(dir(), 'index.json');
 const keyOf = (canonical) => crypto.createHash('sha1').update(String(canonical)).digest('hex').slice(0, 16);
@@ -40,7 +42,6 @@ const MAX_SOUND = 20 * 1024 * 1024;
 const MAX_VIDEO = 400 * 1024 * 1024;
 // A recording of a whole article read aloud (Spoken Wikipedia), downloaded only when Options › Storage says so.
 const MAX_SPOKEN = 120 * 1024 * 1024;
-const API = 'https://en.wikipedia.org/w/api.php';
 
 let index = { articles: {} };
 let offline = () => false;
@@ -126,14 +127,15 @@ async function get(url, as = 'json') {
 const isUpload = (u) => /^(https?:)?\/\/(upload|thumb)\.wikimedia\.org\//.test(u);
 const abs = (u) => (u.startsWith('//') ? 'https:' + u : u).replace(/&amp;/g, '&');
 // A file's title as the media list and the page both name it ("File:Moonlight_1st.ogg", "./File:Moonlight%201st.ogg").
-const fileKey = (t) => { let s = String(t || '').replace(/^\.\//, ''); try { s = decodeURIComponent(s); } catch {} return s.replace(/_/g, ' ').replace(/^(File|Image):/i, '').trim(); };
+const ANY_FILE = new RegExp(Lang.codes.map((c) => Lang.rules(c).FILE.source).join('|'), 'i');
+const fileKey = (t) => { let s = String(t || '').replace(/^\.\//, ''); try { s = decodeURIComponent(s); } catch {} return s.replace(/_/g, ' ').replace(ANY_FILE, '').trim(); };
 // Commons' details for sounds and videos (address, type, length, credit, a still picture), the same the app asks for
 // when it plays one online.
-async function commonsInfo(titles) {
+async function commonsInfo(titles, lang) {
   const out = {};
   for (let i = 0; i < titles.length; i += 50) {
     const batch = titles.slice(i, i + 50);
-    const r = await get(`${API}?action=query&format=json&formatversion=2&prop=imageinfo&iiprop=url|size|mime|timestamp|extmetadata`
+    const r = await get(`${Lang.host(lang)}/w/api.php?action=query&format=json&formatversion=2&prop=imageinfo&iiprop=url|size|mime|timestamp|extmetadata`
       + `&iiextmetadatafilter=Artist|LicenseShortName|DateTimeOriginal|ImageDescription&iiurlwidth=480&titles=${encodeURIComponent(batch.join('|'))}`).catch(() => null);
     if (!r) continue;
     const names = Object.fromEntries((r.query?.normalized || []).map((n) => [n.to, n.from]));
@@ -164,7 +166,8 @@ const videoSizes = new Map();
 async function videos(title) {
   const k = norm(title), hit = videoSizes.get(k);
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.v;
-  const media = await get(`${REST}media-list/${enc(title)}?redirect=true`);
+  const at = Lang.parse(title);
+  const media = await get(`${rest(at.lang)}media-list/${enc(at.title)}?redirect=true`);
   const picks = (media.items || []).filter((m) => m.type === 'video').map((m) => videoPick(m.sources)).filter(Boolean);
   const sizes = await Promise.all(picks.map((p) => get(abs(p.url), 'head').catch(() => 0)));
   const v = { count: picks.length, size: sizes.reduce((a, b) => a + b, 0) };
@@ -188,14 +191,17 @@ async function download(title, { textOnly = false, videos: withVideos = false, s
   tell();
   const tmp = path.join(dir(), `.part-${process.pid}-${Date.now()}`);
   try {
-    const sum = await get(`${REST}summary/${enc(title)}?redirect=true`);
-    const canonical = sum.titles?.canonical || title.replace(/ /g, '_');
-    const name = sum.titles?.normalized || sum.title || title;
+    // Kept under the article's name as the app writes it (with its language, unless it's English: src/lang.js).
+    const { lang, title: asked } = Lang.parse(title), REST = rest(lang);
+    const sum = await get(`${REST}summary/${enc(asked)}?redirect=true`);
+    const there = sum.titles?.canonical || asked.replace(/ /g, '_');
+    const canonical = Lang.ref(lang, there);
+    const name = Lang.ref(lang, sum.titles?.normalized || sum.title || asked);
     const key = keyOf(canonical);
     job.title = name; job.done = 1; tell();
-    const html = await get(`${REST}html/${enc(canonical)}?redirect=true`, 'text');
+    const html = await get(`${REST}html/${enc(there)}?redirect=true`, 'text');
     job.done = 2; tell();
-    const media = await get(`${REST}media-list/${enc(canonical)}?redirect=true`).catch(() => ({ items: [] }));
+    const media = await get(`${REST}media-list/${enc(there)}?redirect=true`).catch(() => ({ items: [] }));
     job.done = 3; tell();
 
     // The pictures, sounds, and videos: each address once, numbered in the order met, with what kind it is. (A sound
@@ -253,7 +259,7 @@ async function download(title, { textOnly = false, videos: withVideos = false, s
     }
     const sounds = withSounds ? items0.filter((m) => m.type === 'audio' && !spoken.has(fileKey(m.title))) : [];
     const vids = withVideos ? items0.filter((m) => m.type === 'video' && videoPick(m.sources)) : [];
-    const info = sounds.length || vids.length ? await commonsInfo([...sounds, ...vids].map((m) => m.title)) : {};
+    const info = sounds.length || vids.length ? await commonsInfo([...sounds, ...vids].map((m) => m.title), lang) : {};
     for (const m of sounds) {
       const ii = info[m.title];
       if (!ii?.url) continue;

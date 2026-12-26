@@ -1106,6 +1106,76 @@ module.exports = [
     },
   },
   {
+    name: 'lang-articles', group: 'Languages', title: 'Articles from five other Wikipedias: facts, contents, links, and the page\'s language',
+    route: 'home',
+    async run(t) {
+      const names = await t.js(`const L = E2KLang; return [L.show('de:Mond'), L.of('de:Mond'), L.of('Moon'), L.ref('en', 'Moon'), L.ref('fr', 'Lune'), L.show('Alien: Covenant'), L.of('Alien: Covenant'), L.text('Added “de:Mond” to Favorites')];`);
+      t.check('How articles are named: “de:Mond” is German, a plain title (with a colon too) is English', names.join('|') === 'Mond|de|en|Moon|fr:Lune|Alien: Covenant|en|Added “Mond” to Favorites', names.join(' | '));
+      // Closing sections that mustn't be left in the contents, and how many facts there should be at least.
+      const LIST = [['es', 'Luna', /^(Referencias|Bibliografía|Enlaces externos)$/, 5], ['fr', 'Lune', /^(Notes et références|Bibliographie|Liens externes)$/, 5], ['de', 'Mond', /^(Einzelnachweise|Weblinks|Literatur|Anmerkungen)$/, 5],
+        ['it', 'Roma', /^(Note|Bibliografia|Collegamenti esterni|Altri progetti)$/, 5], ['pt', 'Lua', /^(Referências|Notas|Ligações externas)$/, 5], ['de', 'Albert Einstein', /^(Einzelnachweise|Weblinks|Literatur)$/, 0]];
+      for (const [lang, title, drop, facts] of LIST) {
+        await t.js(`E2K.openArticle(${JSON.stringify(lang + ':' + title)});`);
+        const open = await t.waitFor(`document.querySelector(".band h1")?.textContent === ${JSON.stringify(title)} && document.querySelector(".content.article .text")?.lang === ${JSON.stringify(lang)} && document.querySelectorAll(".content.article .text p").length > 3 && document.querySelector(".facts")`, 30000);
+        if (!t.check(`${lang}: ${title} opens, with its plain title`, open)) continue;
+        await t.waitFor('document.querySelector(".mbox .mt")', 10000);
+        const r = await t.js(`const toc = [...document.querySelectorAll('.rail .rsec:first-of-type .lnk')].map((x) => x.textContent), links = [...document.querySelectorAll('.content.article .text a[data-title]')].map((a) => a.dataset.title);
+          const rel = [...document.querySelectorAll('.rail .lnk.sub')].map((x) => x.textContent);
+          return { toc, rel, links: links.length, wrong: links.filter((x) => E2KLang.of(x) !== '${lang}').slice(0, 5), pages: links.filter((x) => E2KLang.rules('${lang}').SKIP.test(E2KLang.show(x))).slice(0, 5), facts: document.querySelectorAll('.facts .r').length - 2, media: document.querySelectorAll('.mbox .mt').length,
+            shown: document.querySelector('#app').innerText.match(/\\b(es|fr|de|it|pt):[A-ZÀ-Ý]\\S*/g) || [], hist: JSON.parse(localStorage.getItem('e2k.history'))[0].t, crumb: document.querySelector('#crumbs .here')?.textContent };`);
+        t.check(`${lang}: links stay in ${lang}, and none lead to help or file pages`, r.links > 30 && !r.wrong.length && !r.pages.length, `${r.links} links; ${[...r.wrong, ...r.pages].join(', ')}`);
+        t.check(`${lang}: the closing sections are left out`, !r.toc.some((x) => drop.test(x)), r.toc.slice(-6).join(' | '));
+        t.check(`${lang}: Quick facts (${facts} or more)`, r.facts >= facts, `${r.facts}`);
+        t.check(`${lang}: related articles aren't dates`, r.rel.length > 3 && !r.rel.some((x) => /^\d{1,2}\W/.test(x)), r.rel.join(' | '));
+        t.check(`${lang}: its pictures are in the Media box`, r.media >= 3, `${r.media}`);
+        t.check(`${lang}: kept in History as ${lang}:${title}; the prefix isn't shown anywhere`, r.hist === `${lang}:${title}` && !r.shown.length && r.crumb === title, `${r.hist}; shown: ${r.shown.join(', ')}; ${r.crumb}`);
+        await t.shot(`${lang}-${title.replace(/ /g, '-')}`);
+      }
+    },
+  },
+  {
+    name: 'lang-saved', group: 'Languages', title: 'Favorites, History, and downloads keep each article\'s language; everything saved by 0.6.3 is untouched',
+    route: 'home',
+    async run(t) {
+      // As 0.6.3 left it: plain titles, in a folder and out of it, one with a colon.
+      const old = { favorites: [{ folder: 'Space', id: 'space1', open: true, items: [{ title: 'Moon', desc: 'Natural satellite orbiting Earth' }] }, { title: 'Alien: Covenant', desc: '2017 film' }], history: [{ t: 'Moon', at: Date.now() - 864e5 }, { t: 'Alien: Covenant', at: 0 }] };
+      await t.js(`for (const [k, v] of Object.entries(${JSON.stringify(old)})) localStorage.setItem('e2k.' + k, JSON.stringify(v));`);
+      t.win.webContents.reload();
+      await t.waitFor('document.querySelector(".home")', 15000);
+      const same = await t.js('return { f: localStorage.getItem("e2k.favorites"), h: localStorage.getItem("e2k.history") };');
+      t.check('Opening 0.7 changes nothing that was saved', same.f === JSON.stringify(old.favorites) && same.h === JSON.stringify(old.history));
+      const open = (ref, h1, lang) => t.js(`E2K.openArticle(${JSON.stringify(ref)});`).then(() => t.waitFor(`document.querySelector(".band h1")?.textContent === ${JSON.stringify(h1)} && document.querySelector(".content.article .text")?.lang === "${lang}" && document.querySelectorAll(".content.article .text p").length > 2 && document.querySelector(".facts")`, 30000));
+      t.check('A favorite from 0.6.3 opens, in English', await open('Moon', 'Moon', 'en') && await t.js('return document.querySelector(".tools")?.innerText.includes("In Favorites");'));
+      // The same title in two languages is two articles.
+      t.check('Berlin opens in English, then in German', await open('Berlin', 'Berlin', 'en') && await open('de:Berlin', 'Berlin', 'de'));
+      await t.js('E2K.command("fav"); await new Promise((r) => setTimeout(r, 300));');
+      const fav = await t.js('return { f: JSON.parse(localStorage.getItem("e2k.favorites")), status: document.getElementById("status").textContent };');
+      t.check('German Berlin is a favorite, kept with its language; the message says just “Berlin”', fav.f.some((x) => x.title === 'de:Berlin') && /“Berlin”/.test(fav.status), JSON.stringify(fav));
+      await open('Berlin', 'Berlin', 'en');
+      t.check('English Berlin isn\'t', await t.js('return /Add to Favorites/.test(document.querySelector(".tools").innerText);'));
+      await t.js('E2K.go("myarticles/favorites");');
+      await t.waitFor('document.querySelectorAll(".myart .mrow").length >= 2', 10000);
+      const rows = await t.js('return [...document.querySelectorAll(".myart .mrow .mlink")].map((x) => x.textContent);');
+      t.check('My Articles marks it “Deutsch”, and shows no prefixes', rows.some((x) => x === 'BerlinDeutsch') && !rows.some((x) => /^de:/.test(x)), rows.join(' | '));
+      await t.shot('my-articles');
+      await t.js('[...document.querySelectorAll(".myart .mrow .mlink")].find((x) => /Deutsch/.test(x.textContent)).click();');
+      t.check('Opened from there, it\'s the German article', await t.waitFor('document.querySelector(".content.article .text")?.lang === "de" && document.querySelector(".band h1")?.textContent === "Berlin"', 30000));
+      // Downloads: a German article, read back offline.
+      const dl = await t.js('return await window.e2k.saved.download("de:Phobos (Mond)", {});');
+      t.check('A German article downloads, kept as German, with its pictures', dl.ok && dl.entry.title === 'de:Phobos (Mond)' && dl.entry.pictures >= 2, JSON.stringify(dl).slice(0, 250));
+      const find = await t.js('return [await window.e2k.saved.find("de:Phobos (Mond)"), await window.e2k.saved.find("Phobos (Mond)")].map(Boolean);');
+      t.check('…and isn\'t taken for an English one', find[0] && !find[1], find.join());
+      await t.js('window.e2k.net.setOffline(true); E2K.updateNet();');
+      const count = await t.countNetwork();
+      t.check('Offline, it opens in German', await open('de:Phobos (Mond)', 'Phobos (Mond)', 'de'));
+      await t.sleep(1000);
+      const net = count();
+      t.check('…with nothing from the internet', net.n === 0, net.urls.join(' '));
+      await t.shot('offline-german');
+      await t.js('window.e2k.net.setOffline(false); E2K.updateNet();');
+    },
+  },
+  {
     name: 'reading-menu', group: 'Reading', title: 'Reading options: the status bar menu (page, font, text size), remembered',
     route: 'article/Moon',
     async run(t) {

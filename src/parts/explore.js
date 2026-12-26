@@ -22,7 +22,7 @@ E2KParts['explore'] = (A) => {
       railLink('Picture of the Day', () => go('gallery')),
       railLink('On this day', () => go('onthisday')));
     const recent = recentTitles();
-    if (recent.length) pg.railIn.append(h('hr'), h('h4', {}, 'Recently viewed'), ...recent.map((t) => railLink(t, () => openArticle(t, linkFrom()), 'sub')));
+    if (recent.length) pg.railIn.append(h('hr'), h('h4', {}, 'Recently viewed'), ...recent.map((t) => railLink(E2KLang.show(t), () => openArticle(t, linkFrom()), 'sub')));
     const reuse = kept && A.E2K.cameBack() && !shuffling;
     shuffling = false;
     const grid = h('div', { class: 'cards' }, reuse ? [] : Array.from({ length: 8 }, () => h('div', { class: 'card ghost' })));

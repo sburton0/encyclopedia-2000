@@ -73,7 +73,7 @@ E2KParts['errors'] = (A) => {
     const notFound = err.status === 404;
     const pg = shell({ title: notFound ? 'Article not found' : 'Something went wrong', railTitle: '', wide: true });
     pg.text.append(h('div', { class: 'errbox' },
-      h('b', {}, offline ? 'You’re offline' : notFound ? `There’s no article called “${arg}”` : 'This page couldn’t be loaded'),
+      h('b', {}, offline ? 'You’re offline' : notFound ? `There’s no article called “${E2KLang.show(arg)}”` : 'This page couldn’t be loaded'),
       offline ? 'Encyclopedia 2000 retrieves its articles from Wikipedia, so it needs an internet connection.'
         : notFound ? 'Try searching for it instead.' : `Wikipedia didn’t respond as expected (${err.message}).`,
       h('div', {}, notFound
