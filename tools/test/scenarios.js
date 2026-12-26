@@ -1750,6 +1750,27 @@ module.exports = [
     },
   },
   {
+    // An empty file taken for the installed library. (0.6.3 left one only with a library under 512 MB, so only in tests: a
+    // real one stopped with an error, after reading all of it.)
+    name: 'kiwix-empty', group: 'Offline library', title: 'An empty library file: Forget… and download it again',
+    route: 'home', env: { E2K_LIBRARY_TEST: '1' }, needs: 'network',
+    setup: (ctx) => {
+      const dir = path.join(ctx.profile, 'Library'), file = 'wikipedia_en_ray-charles_maxi_2026-10.zim';
+      fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, file), '');
+      return { library: { current: { pack: 'test', file, date: '2026-10-31' } } };
+    },
+    async run(t) {
+      const s = await t.lib();
+      t.check('It isn\'t passed off as a library', !s.open && !!s.missing, JSON.stringify({ open: s.open, missing: s.missing }));
+      await t.js('await window.e2k.library.remove();');
+      await t.sleep(500);
+      await t.js('await window.e2k.library.catalog(); window.e2k.library.download("test", {});');
+      let n = await t.lib();
+      for (let i = 0; i < 160 && (!n.current || n.download) && n.download?.status !== 'error'; i++) { await t.sleep(250); n = await t.lib(); }
+      t.check('After Forget…, it downloads again and opens', !!n.open && !n.missing && n.current?.size > 1e6, JSON.stringify({ current: n.current, open: !!n.open, download: n.download }));
+    },
+  },
+  {
     name: 'interrupt', group: 'Offline library', title: 'The app closes mid-download (like a crash)…',
     route: 'home', env: { E2K_LIBRARY_TEST: KNOTS },
     async run(t) {
