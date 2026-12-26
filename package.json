@@ -29,6 +29,7 @@
     "release:linux": "electron-builder --linux --publish always",
     "apt:publish": "node tools/apt-publish.js",
     "flatpak:publish": "node tools/flatpak-publish.js",
+    "publish:linux": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/publish-linux.ps1 linux",
     "publish:apt": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/publish-linux.ps1 apt",
     "publish:flatpak": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/publish-linux.ps1 flatpak"
   },
