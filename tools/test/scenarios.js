@@ -2686,14 +2686,23 @@ module.exports = [
       t.check('A copy that can’t update itself still offers Download (the website)', /is available \| Download$/.test(await bar()), await bar());
       await send({ state: 'ready', version: '0.5.5-beta' });
       t.check('The installed app’s ready message is as before (Restart Now only)', /is ready \| Restart Now$/.test(await bar()), await bar());
-      await send({ state: 'downloading', version: '0.5.5-beta', percent: 42 });
-      t.check('…and its downloading message', /^Downloading version .* 42%$/.test(await bar()), await bar());
+      await send({ state: 'downloading', version: '0.5.5-beta', percent: 0 });
+      t.check('…its downloading message before the size is known', /^Downloading version .*…$/.test(await bar()), await bar());
+      await send({ state: 'downloading', version: '0.5.5-beta', percent: 42, received: 53.4e6, size: 126.9e6 });
+      t.check('…and then with the amount downloaded', /^Downloading version .* · 53 of 127 MB$/.test(await bar()), await bar());
       // The portable version.
       const avail = { state: 'available', version: '0.5.5-beta', kind: 'portable', self: true, size: 98 * 1048576, readonly: false };
       await send(avail);
       t.check('Portable: Download and ✕ in the status bar', /is available \| Download \| ✕$/.test(await bar()), await bar());
-      await send({ state: 'downloading', version: '0.5.5-beta', percent: 42, self: true });
-      t.check('Downloading shows its progress (no buttons, like the installed app)', /^Downloading version .* 42%$/.test(await bar()), await bar());
+      await send({ state: 'downloading', version: '0.5.5-beta', percent: 0, received: 0, size: 115780040, self: true });
+      t.check('Downloading starts at 0 of the size (no buttons, like the installed app)', /^Downloading version .* · 0 of 116 MB$/.test(await bar()), await bar());
+      await send({ state: 'downloading', version: '0.5.5-beta', percent: 0, received: 1.1e6, size: 115780040, self: true });
+      t.check('…and moves before the first whole percent, for slow connections', /· 1 of 116 MB$/.test(await bar()), await bar());
+      t.win.setSize(980, 700); await t.sleep(500);
+      const slim = await t.js('const sb = document.querySelector(".statusbar"), n = document.getElementById("netbtn").getBoundingClientRect(), u = document.getElementById("updatebar"); return { sb: sb.scrollWidth <= sb.clientWidth, net: Math.round(n.right) <= innerWidth, u: u.scrollWidth <= u.clientWidth };');
+      t.check('…and it all fits in the narrowest window, beside the language button', slim.sb && slim.net && slim.u, JSON.stringify(slim));
+      await t.shot('downloading-narrow');
+      t.win.setSize(1260, 900); await t.sleep(300);
       await send({ state: 'ready', version: '0.5.5-beta', self: true });
       t.check('Ready: Restart Now and Update on Close', /is ready \| Restart Now \| Update on Close$/.test(await bar()), await bar());
       await t.shot('portable-ready');

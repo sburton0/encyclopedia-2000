@@ -82,13 +82,14 @@ async function download(exe, m, { onProgress = () => {}, signal, signature = tru
     const res = await fetch(m.url, { headers: { 'User-Agent': 'Encyclopedia 2000' }, signal });
     if (!res.ok) throw new Error(`The download failed (HTTP ${res.status}).`);
     const fd = fs.openSync(pending, 'w');
-    let got = 0, last = -1;
+    let got = 0, last = '';
     try {
       for await (const chunk of res.body) {
         fs.writeSync(fd, chunk);
         got += chunk.length;
-        const pct = Math.floor((100 * got) / m.size);
-        if (pct !== last) { last = pct; onProgress(Math.min(100, pct)); }
+        // Told at each percent and each megabyte: the status bar shows the amount, which moves on a slow connection too.
+        const pct = Math.min(100, Math.floor((100 * got) / m.size)), now = `${pct} ${Math.floor(got / 1e6)}`;
+        if (now !== last) { last = now; onProgress(pct, got); }
       }
       fs.fsyncSync(fd);
     } finally { fs.closeSync(fd); }

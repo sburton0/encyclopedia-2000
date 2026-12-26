@@ -10,6 +10,8 @@ E2KParts.updates = (A) => {
   // The Windows portable updates itself on its drive, as the user chose on its first run (updater.js): Download (unless
   // it downloads by itself), then Restart Now or Update on Close. ✕ hides a version's notice until the next one.
   // Everything else (the installed app, Mac, Linux) is handled after this, as before.
+  // How much of a new version has downloaded ("3 of 116 MB"): on a slow connection a percentage can stay at 0 for minutes.
+  const amount = (s) => (s.size ? ` · ${Math.floor((s.received || 0) / 1e6)} of ${Math.max(1, Math.round(s.size / 1e6))} MB` : s.percent ? ` · ${s.percent}%` : '…');
   const releasePage = (version) => window.e2k.openExternal(`https://github.com/sburton0/encyclopedia-2000/releases/tag/v${version}`);
   function showSelfUpdate(s) {
     const v = prettyVersion(s.version);
@@ -20,7 +22,7 @@ E2KParts.updates = (A) => {
           onclick: () => { store.set('updateHidden', s.version); updateBar.hidden = true; } }, '✕'));
       updateBar.title = 'Downloads the new version to this drive, next to this one. Nothing is installed on this computer.';
     } else if (s.state === 'downloading') {
-      updateBar.replaceChildren(`Downloading version ${v} · ${s.percent || 0}%`);
+      updateBar.replaceChildren(`Downloading version ${v}${amount(s)}`);
       updateBar.title = '';
     } else if (s.state === 'ready' && !s.onQuit) {
       updateBar.replaceChildren(`Version ${v} is ready`, h('button', { onclick: () => window.e2k.update.install() }, 'Restart Now'),
@@ -104,7 +106,7 @@ E2KParts.updates = (A) => {
       updateBar.title = 'Opens the download page in your web browser.';
       updateBar.hidden = false;
     } else if (s.state === 'downloading') {
-      updateBar.replaceChildren(`Downloading version ${prettyVersion(s.version)}${s.percent ? ` · ${s.percent}%` : '…'}`);
+      updateBar.replaceChildren(`Downloading version ${prettyVersion(s.version)}${amount(s)}`);
       updateBar.title = '';
       updateBar.hidden = false;
     } else updateBar.hidden = true;

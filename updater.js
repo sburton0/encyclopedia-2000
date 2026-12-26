@@ -80,7 +80,7 @@ function setup({ getWindow, isEnabled, quitForUpdate, getSettings }) {
   autoUpdater.on('update-available', (i) => (SELF ? self.offer(i) : send(PORTABLE
     ? { state: 'available', version: i.version, kind: KIND, file: (i.files || []).map((f) => f.url).find((u) => /\.deb$/.test(u || '')) || '' }
     : { state: 'downloading', version: i.version, percent: 0 })));
-  autoUpdater.on('download-progress', (p) => send({ ...state, state: 'downloading', percent: Math.round(p.percent) }));
+  autoUpdater.on('download-progress', (p) => send({ ...state, state: 'downloading', percent: Math.round(p.percent), received: p.transferred, size: p.total }));
   autoUpdater.on('update-downloaded', (i) => send({ state: 'ready', version: i.version }));
   autoUpdater.on('error', (err) => {
     const message = String((err && err.message) || err).split('\n')[0];
@@ -138,9 +138,9 @@ function selfUpdate({ send, getState, setState, quitForUpdate, getSettings }) {
   async function download() {
     if (!offered || job) return;
     job = true;
-    send({ state: 'downloading', version: offered.version, percent: 0, self: true });
+    send({ state: 'downloading', version: offered.version, percent: 0, received: 0, size: offered.size, self: true });
     try {
-      await pu.download(exe, offered, { onProgress: (percent) => send({ state: 'downloading', version: offered.version, percent, self: true }) });
+      await pu.download(exe, offered, { onProgress: (percent, received) => send({ state: 'downloading', version: offered.version, percent, received, size: offered.size, self: true }) });
       send({ state: 'ready', version: offered.version, self: true });
       // The lab test presses Restart Now this way (with its stand-in for GitHub only).
       if (TEST_FEED && process.env.E2K_UPDATE_TEST_RESTART) setTimeout(() => self.install(), 1000);
