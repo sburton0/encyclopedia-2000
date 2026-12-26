@@ -25,6 +25,22 @@ const savedFile = async (t, file) => { for (let i = 0; i < 100 && !fs.existsSync
 const KNOTS = 'wikipedia_en_knots';            // 18 MB: big enough to pause or quit partway (Ray Charles is one piece)
 const label = (q) => `[...document.querySelectorAll('.offline .packs button, .dialog .go')].find((b) => b.textContent.trim() === ${JSON.stringify(q)})`;
 const openLibrary = async (t) => { await t.js('E2KLibrary.open(E2K);'); await t.waitFor('document.querySelector(".offline .status")'); await t.sleep(1200); };
+// What's New belongs to one release (0.6.3); the bug-fix releases after it don't show it by themselves, only from Help.
+const WHATS_NEW_FOR = /version: '([\d.]+)'/.exec(fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'parts', 'whats-new.js'), 'utf8'))[1];
+// As if the last version seen was 0.4: it shows once the page loads again, if this is its release; if not, it must stay
+// away, and is opened from the menu.
+const whatsNewOpen = async (t) => {
+  const ver = await t.js('return (await window.e2k.appInfo()).version;'), own = ver.split('-')[0].replace(/\.0$/, '') === WHATS_NEW_FOR;
+  await t.js(`localStorage.setItem('e2k.whatsNewSeen', JSON.stringify('0.4'));`);
+  t.win.webContents.reload();
+  let shown = await t.waitFor('document.querySelector(".dialog.whatsnew")', own ? 10000 : 5000);
+  if (!own) {
+    t.check(`It doesn't show by itself (it's ${WHATS_NEW_FOR}'s; this is ${ver})`, !shown);
+    await t.js('E2K.command("whatsnew");');
+    shown = await t.waitFor('document.querySelector(".dialog.whatsnew")', 5000);
+  }
+  return { ver, own, shown };
+};
 // The page showing an article (while one page fades into the next, both are in the window).
 const pageOf = (title) => `[...document.querySelectorAll(".page")].find((p) => (p.querySelector("h1")?.textContent || "").trim() === ${JSON.stringify(title)})`;
 // No connection at all, as the page sees it (navigator.onLine false, every request failing), or back again. Offline mode
@@ -1605,14 +1621,10 @@ module.exports = [
     name: 'whats-new', group: 'General', title: 'What\'s New after an update, once',
     route: 'home',
     async run(t) {
-      const ver = await t.js('return (await window.e2k.appInfo()).version;');
-      // As if the last version seen was 0.4: What's New shows after the page loads again.
-      await t.js(`localStorage.setItem('e2k.whatsNewSeen', JSON.stringify('0.4'));`);
-      t.win.webContents.reload();
-      const shown = await t.waitFor('document.querySelector(".dialog.whatsnew")', 10000);
+      const { ver, own, shown } = await whatsNewOpen(t);
       const text = shown ? await t.js('return document.querySelector(".dialog.whatsnew").innerText;') : '';
-      t.check('What\'s New shows after an update', shown);
-      t.check('It names this version', text.includes(ver.split('-')[0].replace(/\.0$/, '')), `${ver}: ${text.slice(0, 80)}`);
+      t.check(own ? 'What\'s New shows after an update' : 'What\'s New opens from the Help menu', shown);
+      t.check(`It names the release it's for (${WHATS_NEW_FOR})`, text.includes(WHATS_NEW_FOR), `${ver}: ${text.slice(0, 80)}`);
       t.check('"Aa Reading" is drawn as it looks in the status bar', await t.js('const c = document.querySelector(".dialog.whatsnew .sbchip"); return !!c && /Reading/.test(c.innerText) && getComputedStyle(c).backgroundColor === "rgb(0, 0, 0)";'));
       const pics = await t.js(`const im = [...document.querySelectorAll(".dialog.whatsnew .wnpics img")];
         await Promise.all(im.map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })));
@@ -2682,9 +2694,7 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
     name: 'mac-wording', group: 'General', title: 'Mac: menu names, shortcut style, and paths', only: 'darwin',
     route: 'home', env: { E2K_LIBRARY_TEST: '1' },
     async run(t) {
-      await t.js(`localStorage.setItem('e2k.whatsNewSeen', JSON.stringify('0.4'));`);
-      t.win.webContents.reload();
-      await t.waitFor('document.querySelector(".dialog.whatsnew")', 10000);
+      await whatsNewOpen(t);
       const wn = await t.js('return document.querySelector(".dialog.whatsnew")?.innerText || "";');
       t.check('What’s New names the Mac’s Settings, not Tools › Options, and no Ctrl shortcuts', /Settings › Reading/.test(wn) && !/Tools ›/.test(wn) && !/Ctrl\+/.test(wn), wn.slice(0, 300));
       await t.js('document.querySelector(".dialog.whatsnew .go:last-child")?.click();');
