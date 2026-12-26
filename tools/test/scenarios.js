@@ -25,6 +25,22 @@ const savedFile = async (t, file) => { for (let i = 0; i < 100 && !fs.existsSync
 const KNOTS = 'wikipedia_en_knots';            // 18 MB: big enough to pause or quit partway (Ray Charles is one piece)
 const label = (q) => `[...document.querySelectorAll('.offline .packs button, .dialog .go')].find((b) => b.textContent.trim() === ${JSON.stringify(q)})`;
 const openLibrary = async (t) => { await t.js('E2KLibrary.open(E2K);'); await t.waitFor('document.querySelector(".offline .status")'); await t.sleep(1200); };
+// What's New belongs to one release (0.6.3); the bug-fix releases after it don't show it by themselves, only from Help.
+const WHATS_NEW_FOR = /version: '([\d.]+)'/.exec(fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'parts', 'whats-new.js'), 'utf8'))[1];
+// As if the last version seen was 0.4: it shows once the page loads again, if this is its release; if not, it must stay
+// away, and is opened from the menu.
+const whatsNewOpen = async (t) => {
+  const ver = await t.js('return (await window.e2k.appInfo()).version;'), own = ver.split('-')[0].replace(/\.0$/, '') === WHATS_NEW_FOR;
+  await t.js(`localStorage.setItem('e2k.whatsNewSeen', JSON.stringify('0.4'));`);
+  t.win.webContents.reload();
+  let shown = await t.waitFor('document.querySelector(".dialog.whatsnew")', own ? 10000 : 5000);
+  if (!own) {
+    t.check(`It doesn't show by itself (it's ${WHATS_NEW_FOR}'s; this is ${ver})`, !shown);
+    await t.js('E2K.command("whatsnew");');
+    shown = await t.waitFor('document.querySelector(".dialog.whatsnew")', 5000);
+  }
+  return { ver, own, shown };
+};
 // The page showing an article (while one page fades into the next, both are in the window).
 const pageOf = (title) => `[...document.querySelectorAll(".page")].find((p) => (p.querySelector("h1")?.textContent || "").trim() === ${JSON.stringify(title)})`;
 // No connection at all, as the page sees it (navigator.onLine false, every request failing), or back again. Offline mode
@@ -1675,14 +1691,10 @@ module.exports = [
     name: 'whats-new', group: 'General', title: 'What\'s New after an update, once',
     route: 'home',
     async run(t) {
-      const ver = await t.js('return (await window.e2k.appInfo()).version;');
-      // As if the last version seen was 0.4: What's New shows after the page loads again.
-      await t.js(`localStorage.setItem('e2k.whatsNewSeen', JSON.stringify('0.4'));`);
-      t.win.webContents.reload();
-      const shown = await t.waitFor('document.querySelector(".dialog.whatsnew")', 10000);
+      const { ver, own, shown } = await whatsNewOpen(t);
       const text = shown ? await t.js('return document.querySelector(".dialog.whatsnew").innerText;') : '';
-      t.check('What\'s New shows after an update', shown);
-      t.check('It names this version', text.includes(ver.split('-')[0].replace(/\.0$/, '')), `${ver}: ${text.slice(0, 80)}`);
+      t.check(own ? 'What\'s New shows after an update' : 'What\'s New opens from the Help menu', shown);
+      t.check(`It names the release it's for (${WHATS_NEW_FOR})`, text.includes(WHATS_NEW_FOR), `${ver}: ${text.slice(0, 80)}`);
       t.check('"Aa Reading" is drawn as it looks in the status bar', await t.js('const c = document.querySelector(".dialog.whatsnew .sbchip"); return !!c && /Reading/.test(c.innerText) && getComputedStyle(c).backgroundColor === "rgb(0, 0, 0)";'));
       const pics = await t.js(`const im = [...document.querySelectorAll(".dialog.whatsnew .wnpics img")];
         await Promise.all(im.map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })));
@@ -1771,6 +1783,73 @@ module.exports = [
       s = await waitInstalled(t);
       t.check('Resume finishes it', s.current && !s.download);
       t.check('No partial file is left', !libFiles(s.dir).some((f) => f.endsWith('.part')));
+    },
+  },
+  {
+    // Kiwix's catalog as it was (linking to the .meta4 list) and as it's been since December 2026 (linking to the library
+    // itself), and answers that aren't a list at all: from a stand-in for Kiwix, updating the library that's installed.
+    name: 'kiwix-links', group: 'Offline library', title: 'A library update from either kind of Kiwix catalog; a bad answer never costs you the library you have',
+    route: 'home', needs: 'fixture', env: { E2K_LIBRARY_TEST: '1', E2K_LIBRARY_CATALOG: 'http://127.0.0.1:18763/catalog' },
+    setup: (ctx) => ({ library: ctx.fixtureIn(path.join(ctx.profile, 'Library')) }),
+    async run(t) {
+      const http = require('http'), crypto = require('crypto');
+      const dir = path.join(t.profile, 'Library'), first = libFiles(dir).find((f) => /\.zim$/.test(f));
+      const data = fs.readFileSync(path.join(dir, first)), P = 4 * 1024 * 1024, base = 'http://127.0.0.1:18763/zim/';
+      const hashes = []; for (let i = 0; i < data.length; i += P) hashes.push(crypto.createHash('sha1').update(data.subarray(i, i + P)).digest('hex'));
+      let mode = '', edition = '', asked = [];
+      const name = () => `wikipedia_en_ray-charles_maxi_${edition}.zim`;
+      const server = http.createServer((q, r) => {
+        asked.push(q.url);
+        if (q.url.startsWith('/catalog')) return r.end(`<feed><entry><name>wikipedia_en_ray-charles</name><flavour>maxi</flavour><updated>${edition}-01T00:00:00Z</updated><link rel="http://opds-spec.org/acquisition/open-access" type="application/x-zim" href="${base}${name()}${mode === 'list' ? '.meta4' : ''}" length="${data.length}" /></entry></feed>`);
+        if (q.url.endsWith('.meta4')) {
+          if (mode === 'page') return r.end('<html><title>Moved</title></html>');
+          if (mode === 'gone') { r.statusCode = 404; return r.end(); }
+          return r.end(`<metalink><file><size>${data.length}</size><pieces length="${P}" type="sha-1">${hashes.map((x) => `<hash>${x}</hash>`).join('')}</pieces><url priority="1">${base}${name()}</url></file></metalink>`);
+        }
+        const m = /bytes=(\d+)-(\d+)/.exec(q.headers.range || '');
+        if (!m) return r.end(data);
+        r.statusCode = 206; r.end(data.subarray(+m[1], +m[2] + 1));
+      });
+      await new Promise((ok) => server.listen(18763, '127.0.0.1', ok));
+      const update = async (how, ed) => {
+        mode = how; edition = ed; asked = [];
+        await t.js('await window.e2k.library.cancel(); await window.e2k.library.catalog(); await window.e2k.library.download("test", {});');
+        let s = await t.lib();
+        for (let i = 0; i < 80 && s.download && s.download.status !== 'error'; i++) { await t.sleep(250); s = await t.lib(); }
+        return { file: s.current?.file, open: !!s.open, error: s.download?.error || '', whole: asked.some((u) => /\.zim$/.test(u)), files: libFiles(dir).filter((f) => /\.zim$/.test(f)).join() };
+      };
+      const ok = (r, f) => r.file === f && r.open && r.files === f && fs.statSync(path.join(dir, f)).size === data.length;
+      try {
+        for (const [how, ed, why] of [['page', '2027-01', 'a web page instead of the list'], ['gone', '2027-02', 'no list there']]) {
+          const r = await update(how, ed);
+          t.check(`${why}: it says so, and the library you have stays, open`, ok(r, first) && !!r.error && !r.whole, JSON.stringify(r));
+        }
+        const now = await update('library', '2027-03');
+        t.check('The catalog as it is now (linking to the library): the new edition installs, and replaces the old', ok(now, 'wikipedia_en_ray-charles_maxi_2027-03.zim'), JSON.stringify(now));
+        const then = await update('list', '2027-04');
+        t.check('…and as it was (linking to the list): too', ok(then, 'wikipedia_en_ray-charles_maxi_2027-04.zim'), JSON.stringify(then));
+      } finally { server.closeAllConnections?.(); server.close(); }
+    },
+  },
+  {
+    // An empty file taken for the installed library. (0.6.3 left one only with a library under 512 MB, so only in tests: a
+    // real one stopped with an error, after reading all of it.)
+    name: 'kiwix-empty', group: 'Offline library', title: 'An empty library file: Forget… and download it again',
+    route: 'home', env: { E2K_LIBRARY_TEST: '1' }, needs: 'network',
+    setup: (ctx) => {
+      const dir = path.join(ctx.profile, 'Library'), file = 'wikipedia_en_ray-charles_maxi_2026-10.zim';
+      fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, file), '');
+      return { library: { current: { pack: 'test', file, date: '2026-10-31' } } };
+    },
+    async run(t) {
+      const s = await t.lib();
+      t.check('It isn\'t passed off as a library', !s.open && !!s.missing, JSON.stringify({ open: s.open, missing: s.missing }));
+      await t.js('await window.e2k.library.remove();');
+      await t.sleep(500);
+      await t.js('await window.e2k.library.catalog(); window.e2k.library.download("test", {});');
+      let n = await t.lib();
+      for (let i = 0; i < 160 && (!n.current || n.download) && n.download?.status !== 'error'; i++) { await t.sleep(250); n = await t.lib(); }
+      t.check('After Forget…, it downloads again and opens', !!n.open && !n.missing && n.current?.size > 1e6, JSON.stringify({ current: n.current, open: !!n.open, download: n.download }));
     },
   },
   {
@@ -2685,9 +2764,7 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
     name: 'mac-wording', group: 'General', title: 'Mac: menu names, shortcut style, and paths', only: 'darwin',
     route: 'home', env: { E2K_LIBRARY_TEST: '1' },
     async run(t) {
-      await t.js(`localStorage.setItem('e2k.whatsNewSeen', JSON.stringify('0.4'));`);
-      t.win.webContents.reload();
-      await t.waitFor('document.querySelector(".dialog.whatsnew")', 10000);
+      await whatsNewOpen(t);
       const wn = await t.js('return document.querySelector(".dialog.whatsnew")?.innerText || "";');
       t.check('What’s New names the Mac’s Settings, not Tools › Options, and no Ctrl shortcuts', /Settings › Reading/.test(wn) && !/Tools ›/.test(wn) && !/Ctrl\+/.test(wn), wn.slice(0, 300));
       await t.js('document.querySelector(".dialog.whatsnew .go:last-child")?.click();');
@@ -3470,6 +3547,8 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
       const v = await t.js(`const v = document.querySelector('.mview video'); v.muted = true;
         const meta = v.readyState >= 1 || await new Promise((r) => { v.addEventListener('loadedmetadata', () => r(true), { once: true }); v.addEventListener('error', () => r(false), { once: true }); setTimeout(() => r(false), 10000); });
         if (!meta) return { src: v.currentSrc.slice(0, 50), ok: false, err: v.error?.code || 0 };
+        // (Once some of it has loaded, as when a person jumps ahead: a jump in the instant it opens can land back at the start.)
+        for (let i = 0; i < 50 && v.readyState < 3; i++) await new Promise((r) => setTimeout(r, 100));
         const to = v.duration / 2;
         const seeked = await new Promise((r) => { v.addEventListener('seeked', () => r(true), { once: true }); setTimeout(() => r(false), 8000); v.currentTime = to; });
         const frame = seeked && await new Promise((r) => { if (v.readyState >= 2) return r(true); v.addEventListener('loadeddata', () => r(true), { once: true }); setTimeout(() => r(v.readyState >= 2), 5000); });

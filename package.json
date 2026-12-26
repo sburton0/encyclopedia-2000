@@ -1,6 +1,6 @@
 {
   "name": "encyclopedia-2000",
-  "version": "0.6.3-beta",
+  "version": "0.6.4-beta",
   "private": true,
   "description": "A nostalgic early-2000s style desktop encyclopedia powered by Wikipedia",
   "homepage": "https://encyclopedia2000.com",
@@ -29,6 +29,7 @@
     "release:linux": "electron-builder --linux --publish always",
     "apt:publish": "node tools/apt-publish.js",
     "flatpak:publish": "node tools/flatpak-publish.js",
+    "publish:linux": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/publish-linux.ps1 linux",
     "publish:apt": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/publish-linux.ps1 apt",
     "publish:flatpak": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/publish-linux.ps1 flatpak"
   },

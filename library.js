@@ -18,7 +18,7 @@ const Zim = require('./zim-reader');
 
 // (Its e2k-zim: address is registered in main.js, with downloads.js's e2k-saved: — Electron allows only one call.)
 
-const CATALOG = 'https://opds.library.kiwix.org/catalog/v2/entries';
+const CATALOG = process.env.E2K_LIBRARY_CATALOG || 'https://opds.library.kiwix.org/catalog/v2/entries';   // (another address: tests)
 const UA = `Encyclopedia 2000/${app.getVersion()} (+https://encyclopedia2000.com)`;
 // The packs offered, smallest content last within each size; `covers` lists packs whose articles it includes.
 const PACKS = [
@@ -477,13 +477,23 @@ async function fetchCatalog() {
 
 // ---------- downloading ----------
 // Kiwix's .meta4 file lists the mirrors (nearest first), the file's size and SHA-256, and a SHA-1 for each piece.
+// The catalog linked to it until December 2026; since then it links to the library itself, and the list is at the same
+// address with .meta4 after it (found 2026-12-26: the app was reading the library, gigabytes of it, as the list).
+const listUrl = (url) => (/\.meta4$/.test(url) ? url : url.replace(/[?#].*$/, '') + '.meta4');
+const LIST_MAX = 32 * 1024 * 1024;   // the largest (all of Wikipedia, with pictures) is under 2 MB
 async function meta4(url) {
-  const x = await get(url);
+  const res = await get(listUrl(url), 'response');
+  if (+res.headers.get('content-length') > LIST_MAX) { res.body?.cancel().catch(() => {}); throw new Error(BAD_LIST); }
+  const x = await res.text();
   const urls = [...x.matchAll(/<url[^>]*priority="(\d+)"[^>]*>([^<]+)<\/url>/g)].sort((a, b) => a[1] - b[1]).map((m) => m[2].trim());
   const pm = /<pieces length="(\d+)" type="sha-1">([\s\S]*?)<\/pieces>/.exec(x);
-  return { urls, size: +(/<size>(\d+)<\/size>/.exec(x) || [])[1],
-    pieceLength: pm ? +pm[1] : 0, pieces: pm ? [...pm[2].matchAll(/<hash>([0-9a-f]+)<\/hash>/g)].map((m) => m[1]) : [] };
+  const m = { urls, size: +(/<size>(\d+)<\/size>/.exec(x) || [])[1],
+    pieceLength: pm ? +pm[1] : 0, pieces: pm ? [...pm[2].matchAll(/<hash>([0-9a-f]+)<\/hash>/g)].map((h) => h[1]) : [] };
+  // Anything else than a proper list stops here, before any file is touched.
+  if (!m.urls.length || !(m.size > 0) || (m.pieces.length && m.pieces.length !== Math.ceil(m.size / m.pieceLength))) throw new Error(BAD_LIST);
+  return m;
 }
+const BAD_LIST = 'Kiwix’s details for this library couldn’t be read. Try again later, or check for a newer version of Encyclopedia 2000.';
 
 let job = null;   // the running download: { abort, speed, eta }
 // Creates the folder if it's missing. A drive's root (D:\) already exists, and Windows refuses to "create" it.
@@ -555,7 +565,12 @@ async function startDownload(packId, { removeOld = false, keepOld = false } = {}
   if (sp.tooSmall) return { error: 'too-small', ...sp };
   if (sp.fat32 && c.size > 4 * 1024 ** 3) return { error: 'fat32', ...sp };
   if (!sp.ok && !(removeOld && sp.canRemoveOld)) return { error: 'space', ...sp };
-  if (removeOld && !sp.ok) removeCurrent({ forDownload: true });
+  // The old library makes room for the new one only once Kiwix is known to have the new one.
+  if (removeOld && !sp.ok) {
+    try { await meta4(c.url); } catch (e) { return { error: e.message }; }
+    if (job || move) return { error: 'busy' };
+    removeCurrent({ forDownload: true });
+  }
   if (!state.download || state.download.pack !== packId || state.download.file !== c.file) {
     state.download = { pack: packId, file: c.file, url: c.url, date: c.date, size: c.size, done: 0, status: 'downloading' };
   }
@@ -650,6 +665,8 @@ function progress(bytes) {
 
 async function finish(part) {
   const d = state.download, file = path.join(libDir(), d.file);
+  // Never in place of the library that's there unless it's whole.
+  if (!(d.size > 0) || fs.statSync(part).size !== d.size) throw new Error('The downloaded library isn’t complete. Try again.');
   fs.renameSync(part, file);
   const old = state.current && path.join(libDir(), state.current.file), keep = state.current && state.current.own && d.keepOld;
   if (!override) openFile(file);
@@ -850,7 +867,7 @@ function setup({ offline = () => false } = {}) {
   ipcMain.handle('library:state', () => publicState());
   // Kiwix asks apps to go easy on its catalog (every Kiwix reader uses it), so the Offline Library window reuses what
   // it fetched in the last day instead of asking each time it opens. (Requests are compressed, as Kiwix asks.)
-  ipcMain.handle('library:catalog', async () => { try { if (!state.catalog || packs().some((p) => !state.catalog[p.id]) || Date.now() - (state.checked || 0) > DAY) await fetchCatalog(); return publicState(); } catch (e) { return { ...publicState(), error: 'Kiwix’s catalog couldn’t be reached. Check your connection.' }; } });
+  ipcMain.handle('library:catalog', async () => { try { if (!state.catalog || packs().some((p) => !state.catalog[p.id]) || process.env.E2K_LIBRARY_CATALOG || Date.now() - (state.checked || 0) > DAY) await fetchCatalog(); return publicState(); } catch (e) { return { ...publicState(), error: 'Kiwix’s catalog couldn’t be reached. Check your connection.' }; } });
   ipcMain.handle('library:download', (_e, packId, opts) => startDownload(packId, opts));
   ipcMain.handle('library:space', (_e, packId) => spaceCheck(packId));
   ipcMain.handle('library:pause', () => { pause(); return publicState(); });
