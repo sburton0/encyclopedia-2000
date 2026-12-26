@@ -1176,6 +1176,8 @@ module.exports = [
       await t.shot('my-articles');
       await t.js('[...document.querySelectorAll(".myart .mrow .mlink")].find((x) => /Deutsch/.test(x.textContent)).click();');
       t.check('Opened from there, it\'s the German article', await t.waitFor('document.querySelector(".content.article .text")?.lang === "de" && document.querySelector(".band h1")?.textContent === "Berlin"', 30000));
+      // (All of it, so nothing of its own is still being asked for when the app goes offline below.)
+      await t.waitFor('document.querySelector(".content.article .text p") && document.querySelector(".mbox .mt")', 30000); await t.sleep(2000);
       // Downloads: a German article, read back offline.
       const dl = await t.js('return await window.e2k.saved.download("de:Phobos (Mond)", {});');
       t.check('A German article downloads, kept as German, with its pictures', dl.ok && dl.entry.title === 'de:Phobos (Mond)' && dl.entry.pictures >= 2, JSON.stringify(dl).slice(0, 250));
@@ -1192,13 +1194,161 @@ module.exports = [
     },
   },
   {
+    name: 'lang-menu', group: 'Languages', title: 'Wikipedia language: the status bar menu, the label by the title, Options, the View menu, remembered; by mouse, keyboard, and screen reader',
+    route: 'article/Moon',
+    async run(t) {
+      const ready = 'document.querySelector(".content.article .text p")';
+      await t.waitFor(ready, 30000);
+      const press = () => t.js('document.getElementById("lgbtn").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); await new Promise((r) => setTimeout(r, 300));');
+      const btn = () => t.js('const b = document.getElementById("lgbtn"); return { text: b.innerText.replace(/\\s+/g, ""), label: b.getAttribute("aria-label"), role: b.getAttribute("role"), popup: b.getAttribute("aria-haspopup"), open: b.getAttribute("aria-expanded"), next: b.nextElementSibling.id };');
+      const tag = () => t.js('return [...document.querySelectorAll(".band .lgtag")].map((x) => x.textContent + "/" + x.getAttribute("aria-label")).join();');
+      let b = await btn();
+      t.check('EN is in the status bar, left of the connection button: a menu button named for the language', b.text === 'EN▴' && b.label === 'Wikipedia language: English' && b.role === 'button' && b.popup === 'menu' && b.next === 'netbtn', JSON.stringify(b));
+      t.check('An English article has no label while the language is English', (await tag()) === '');
+      await press();
+      const m = await t.js(`const p = document.querySelector('.lgpop'); return p && { role: p.getAttribute('role'), label: p.getAttribute('aria-label'), note: document.getElementById(p.getAttribute('aria-describedby'))?.textContent, items: [...p.querySelectorAll('.mi')].map((x) => x.querySelector('b').textContent + x.querySelector('.c').textContent),
+        names: [...p.querySelectorAll('.mi')].map((x) => x.getAttribute('aria-label')).join('|'), roles: [...p.querySelectorAll('.mi')].every((x) => x.getAttribute('role') === 'menuitemradio'), on: [...p.querySelectorAll('[aria-checked="true"]')].map((x) => x.dataset.lang).join(), focus: document.activeElement?.dataset.lang,
+        above: p.getBoundingClientRect().bottom <= document.querySelector('.statusbar').getBoundingClientRect().top, inside: p.getBoundingClientRect().right <= innerWidth };`);
+      t.check('The menu: six languages, each by its own name, with English chosen and focused', m && m.items.join() === 'EnglishEN,EspañolES,FrançaisFR,DeutschDE,ItalianoIT,PortuguêsPT' && m.on === 'en' && m.focus === 'en' && m.above && m.inside, JSON.stringify(m));
+      t.check('For screen readers: a named menu of radio items, with English names too, and the note', m && m.role === 'menu' && m.label === 'Wikipedia language' && m.roles && /Deutsch, German/.test(m.names) && /Menus stay in English/.test(m.note), JSON.stringify(m));
+      await t.shot('menu');
+      // Only one status bar menu at a time.
+      await t.js('document.getElementById("rdbtn").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); await new Promise((r) => setTimeout(r, 200));');
+      const one = await t.js('return { lg: !!document.querySelector(".lgpop"), rd: document.querySelectorAll(".readpop").length };');
+      await press();
+      const two = await t.js('return { lg: !!document.querySelector(".lgpop"), rd: document.querySelectorAll(".readpop").length };');
+      await t.js('document.getElementById("netbtn").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); await new Promise((r) => setTimeout(r, 500));');
+      const three = await t.js('return { lg: !!document.querySelector(".lgpop"), net: !!document.querySelector(".netpop") };');
+      t.check('Only one status bar menu is open at a time', !one.lg && one.rd === 1 && two.lg && two.rd === 1 && !three.lg && three.net, JSON.stringify([one, two, three]));
+      await t.key('Escape');
+      // By keyboard: Enter opens, arrows go round, Esc and Tab close, Enter chooses.
+      await t.js('document.getElementById("lgbtn").focus();');
+      await t.key('Enter'); await t.sleep(200);
+      const at = () => t.js('return document.activeElement?.dataset.lang || document.activeElement?.id;');
+      const steps = [await at()];
+      for (const k of ['Down', 'End', 'Down', 'Up', 'Home']) { await t.key(k); steps.push(await at()); }
+      t.check('Arrow keys, Home, and End go through it, and round', steps.join() === 'en,es,pt,en,pt,en', steps.join());
+      await t.key('Escape'); await t.sleep(100);
+      t.check('Esc closes it, and the focus returns to the button', !(await t.js('return !!document.querySelector(".lgpop");')) && (await at()) === 'lgbtn' && (await btn()).open === 'false');
+      await t.key('Enter'); await t.sleep(200);
+      for (let i = 0; i < 3; i++) await t.key('Down');
+      await t.key('Enter'); await t.sleep(400);
+      b = await btn();
+      t.check('Enter chooses German: DE in the status bar, the menu closed, the focus back, the choice announced', b.text === 'DE▴' && b.label === 'Wikipedia language: German' && b.open === 'false' && (await at()) === 'lgbtn' && await t.js('return [...document.querySelectorAll("[aria-live]")].some((x) => /Wikipedia language: German/.test(x.textContent));'), JSON.stringify(b));
+      t.check('The English article on screen stays, and is now labeled “English”', (await tag()) === 'English/In English' && await t.js('return document.querySelector(".band h1").textContent === "Moon";'), await tag());
+      await t.js('E2K.openArticle("de:Mond");');
+      await t.waitFor('document.querySelector(".band h1")?.textContent === "Mond" && ' + ready, 30000);
+      t.check('A German article has no label now', (await tag()) === '', await tag());
+      t.win.webContents.reload();
+      await t.waitFor('document.querySelector("#lgbtn b")?.textContent === "DE"', 15000);
+      t.check('Remembered after a restart', (await btn()).text === 'DE▴');
+      // Options › Reading: the same choice, only on OK or Apply.
+      await t.js('E2KOptions.open(E2K, "Reading"); await new Promise((r) => setTimeout(r, 700));');
+      const o = await t.js('const s = document.querySelector(".options .oselect[aria-label=\'Wikipedia language\']"); return s && { v: s.value, n: s.options.length, fits: (() => { const p = document.querySelector(".options .opane").parentElement; return p.scrollWidth <= p.clientWidth; })() };');
+      t.check('Options › Reading has it, showing German', o && o.v === 'de' && o.n === 6 && o.fits, JSON.stringify(o));
+      await t.shot('options');
+      const pick = 'const s = document.querySelector(".options .oselect[aria-label=\'Wikipedia language\']"); s.value = "fr"; s.dispatchEvent(new Event("change"));';
+      await t.js(pick + ' [...document.querySelectorAll(".options .df .go")].find((x) => x.textContent === "Cancel").click();');
+      t.check('Cancel leaves German', (await btn()).text === 'DE▴');
+      await t.js('E2KOptions.open(E2K, "Reading"); await new Promise((r) => setTimeout(r, 700));' + pick + ' [...document.querySelectorAll(".options .df .go")].find((x) => x.textContent === "OK").click(); await new Promise((r) => setTimeout(r, 600));');
+      t.check('OK changes it to French, in the status bar too', (await btn()).text === 'FR▴');
+      await t.js('E2K.command("language"); await new Promise((r) => setTimeout(r, 300));');
+      t.check('View › Wikipedia Language… opens the menu, with French chosen', await t.js('return document.querySelector(".lgpop .on")?.dataset.lang === "fr";'));
+      await t.js('document.querySelector(".lgpop [data-lang=en]").click();');
+      // A setting that isn't one of the six (a damaged one) counts as English.
+      t.check('A setting that can\'t be read counts as English', await t.js('localStorage.setItem("e2k.wikiLang", "\\"xx\\""); const a = E2KLang.chosen(); localStorage.setItem("e2k.wikiLang", "{"); const b = E2KLang.chosen(); localStorage.removeItem("e2k.wikiLang"); return a === "en" && b === "en";'));
+    },
+  },
+  {
+    name: 'lang-content', group: 'Languages', title: 'Search, the Find box, Browse, and random articles in the chosen language, and back to English',
+    route: 'home',
+    async run(t) {
+      const choose = (c) => t.js(`localStorage.setItem("e2k.wikiLang", ${JSON.stringify(JSON.stringify(c))}); E2K.applyPrefs(); await new Promise((r) => setTimeout(r, 200));`);
+      const WORDS = { es: ['luna', 'Luna'], fr: ['lune', 'Lune'], de: ['mond', 'Mond'], it: ['luna', 'Luna'], pt: ['lua', 'Lua'] };
+      for (const [lang, [q, title]] of Object.entries(WORDS)) {
+        await choose(lang);
+        await t.js(`E2K.go("search/${q}");`);
+        const found = await t.waitFor(`[...document.querySelectorAll(".results .res b")].some((x) => x.textContent === "${title}")`, 20000);
+        if (!t.check(`${lang}: searching “${q}” finds ${title}`, found)) continue;
+        await t.js(`[...document.querySelectorAll(".results .res")].find((x) => x.querySelector("b").textContent === "${title}").click();`);
+        const open = await t.waitFor(`document.querySelector(".band h1")?.textContent === "${title}" && document.querySelector(".content.article .text")?.lang === "${lang}" && document.querySelector(".content.article .text p")`, 30000);
+        t.check(`${lang}: …which opens in ${lang}, with no label`, open && await t.js('return !document.querySelector(".lgtag");'));
+      }
+      await choose('de');
+      // The Find box: suggestions as you type, and the recent articles without their prefixes.
+      await t.js('const q = document.getElementById("q"); q.focus(); q.value = "photosynth"; q.dispatchEvent(new Event("input"));');
+      t.check('de: the Find box suggests German articles', await t.waitFor('[...document.querySelectorAll("#suggest .si b")].some((x) => x.textContent === "Photosynthese")', 15000));
+      await t.js('[...document.querySelectorAll("#suggest .si")].find((x) => x.querySelector("b").textContent === "Photosynthese").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));');
+      t.check('…and opens them', await t.waitFor('document.querySelector(".band h1")?.textContent === "Photosynthese" && document.querySelector(".content.article .text")?.lang === "de"', 30000));
+      await t.waitFor('JSON.parse(localStorage.getItem("e2k.history"))[0].t === "de:Photosynthese"', 15000);
+      await t.js('document.getElementById("qdd").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); await new Promise((r) => setTimeout(r, 300));');
+      const recent = await t.js('return [...document.querySelectorAll("#suggest .si b")].map((x) => x.textContent);');
+      t.check('Recently viewed shows no prefixes', recent.includes('Photosynthese') && !recent.some((x) => /^(es|fr|de|it|pt):/.test(x)), recent.join(' | '));
+      await t.js('[...document.querySelectorAll("#suggest .si")].find((x) => x.querySelector("b").textContent === "Lune").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));');
+      t.check('…and one in another language opens in it, labeled', await t.waitFor('document.querySelector(".band h1")?.textContent === "Lune" && document.querySelector(".lgtag")?.textContent === "Français"', 30000));
+      await t.waitFor('document.querySelector(".content.article .text p")', 30000);
+      await t.shot('label');
+      // Browse and Random.
+      await t.js('E2K.go("explore");');
+      const CARDS = 'document.querySelectorAll(".cards .card:not(.ghost)").length === 8';
+      t.check('de: Browse fills', await t.waitFor(CARDS, 30000));
+      await t.waitFor('[...document.querySelectorAll(".cards .card p")].filter((p) => p.textContent.length > 20).length >= 6', 15000);
+      const de = await t.js('return { t: [...document.querySelectorAll(".cards .card b")].map((x) => x.textContent), p: [...document.querySelectorAll(".cards .card p")].map((x) => x.textContent).join(" ") };');
+      t.check('de: the cards are in German, opening text too', (de.p.match(/\b(der|die|das|ist|eine?|und|war)\b/g) || []).length > 12, de.p.slice(0, 200));
+      await t.shot('browse-german');
+      // Changing the language while Browse is on screen picks new ones at once.
+      await choose('en');
+      await t.waitFor(`${CARDS} && [...document.querySelectorAll(".cards .card b")][0].textContent !== ${JSON.stringify(de.t[0])}`, 30000);
+      await t.waitFor('[...document.querySelectorAll(".cards .card p")].filter((p) => p.textContent.length > 20).length >= 6', 15000);
+      const en = await t.js('return [...document.querySelectorAll(".cards .card p")].map((x) => x.textContent).join(" ");');
+      t.check('Choosing English redraws Browse in English', (en.match(/\b(the|is|was|and|of)\b/g) || []).length > 12, en.slice(0, 200));
+      await choose('de');
+      await t.js('E2K.go("random");');
+      const rnd = await t.waitFor('document.querySelector(".content.article .text")?.lang === "de" && document.querySelector(".content.article .text p")', 40000);
+      t.check('de: a random article is a German one', rnd, await t.js('return document.querySelector("#view").innerText.replace(/\\s+/g, " ").slice(0, 300) + " [" + document.querySelector(".content.article .text")?.lang + "]";'));
+      await choose('en');
+      await t.js('E2K.go("search/moon");');
+      t.check('Back in English, search is English again', await t.waitFor('[...document.querySelectorAll(".results .res b")].some((x) => x.textContent === "Moon")', 20000));
+    },
+  },
+  {
+    name: 'lang-fits', group: 'Languages', title: 'The language button, menu, and label in every theme at the narrowest window, beside the longest connection text',
+    route: 'article/de%3AMond',
+    async run(t) {
+      await t.waitFor('document.querySelector(".content.article .text p") && document.querySelector(".lgtag")', 30000);
+      t.win.setSize(980, 700); await t.sleep(500);
+      for (const theme of ['bloom', 'aurora', 'sunset', 'disc', 'ocean', 'library', 'classic']) {
+        await t.js(`localStorage.setItem("e2k.theme", ${JSON.stringify(JSON.stringify(theme))}); E2K.applyPrefs();`);
+        await t.waitFor(`document.documentElement.dataset.theme === "${theme}"`, 5000);
+        await t.sleep(1200);
+        await t.waitFor('document.querySelector(".content.article .text p") && document.querySelector(".lgtag")', 30000);
+        const r = await t.js(`const lum = (c) => { const [a, b, d] = c.match(/[\\d.]+/g).slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * a + 0.7152 * b + 0.0722 * d; };
+          const con = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+          const sb = document.querySelector('.statusbar'), net = document.getElementById('net'), was = net.textContent; net.textContent = 'Offline · Library not found';
+          const box = (e) => e.getBoundingClientRect(), nb = box(document.getElementById('netbtn')), lg = box(document.getElementById('lgbtn')), rd = box(document.getElementById('rdbtn'));
+          const out = { w: innerWidth, sb: sb.scrollWidth <= sb.clientWidth, net: Math.round(nb.right), order: rd.right <= lg.left + 1 && lg.right <= nb.left + 1, whole: document.getElementById('lgbtn').scrollWidth <= Math.ceil(lg.width) };
+          net.textContent = was;
+          // Against every color of the status bar's background, which can be a gradient.
+          const cs = getComputedStyle(sb), backs = cs.backgroundImage.match(/rgba?\\([^)]+\\)/g) || [cs.backgroundColor];
+          out.text = +Math.min(...backs.map((c) => con(getComputedStyle(document.querySelector('#lgbtn b')).color, c))).toFixed(1);
+          const tag = box(document.querySelector('.lgtag')), band = box(document.querySelector('.band')), tools = box(document.querySelector('.band .tools')), h1 = box(document.querySelector('.band h1'));
+          out.tag = tag.right <= band.right && tag.bottom <= band.bottom && tag.left >= h1.right && !(tag.top < tools.bottom && tag.bottom > tools.top && tag.right > tools.left && tag.left < tools.right);
+          return out;`);
+        t.check(`${theme}: the status bar fits at 980, the button is readable, and the label is clear of the title and buttons`, r.sb && r.net <= r.w && r.order && r.whole && r.text >= 4.5 && r.tag, JSON.stringify(r));
+        await t.js('document.getElementById("lgbtn").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); await new Promise((r) => setTimeout(r, 300));');
+        await t.shot(theme);
+        await t.key('Escape');
+      }
+    },
+  },
+  {
     name: 'reading-menu', group: 'Reading', title: 'Reading options: the status bar menu (page, font, text size), remembered',
     route: 'article/Moon',
     async run(t) {
       await t.waitFor('document.querySelector(".content.article .text p")', 30000);
       await t.sleep(1500);
       const btn = await t.js('const b = document.getElementById("rdbtn"); return b && { text: b.innerText.replace(/\\s+/g, " "), popup: b.getAttribute("aria-haspopup"), left: b.nextElementSibling?.id };');
-      t.check('Aa Reading is in the status bar, left of the connection button, as a menu button', btn && /Aa ?Reading/.test(btn.text) && btn.popup === 'menu' && btn.left === 'netbtn', JSON.stringify(btn));
+      t.check('Aa Reading is in the status bar, left of the language button, as a menu button', btn && /Aa ?Reading/.test(btn.text) && btn.popup === 'menu' && btn.left === 'lgbtn', JSON.stringify(btn));
       const open = () => t.js('document.getElementById("rdbtn").dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); await new Promise((r) => setTimeout(r, 300));');
       await open();
       const m = await t.js(`const p = document.querySelector('.readpop'); return p && { swatches: [...p.querySelectorAll('.sw .mi')].map((x) => x.lastChild.textContent), on: p.querySelector('.sw .mi.on')?.lastChild.textContent,

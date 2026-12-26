@@ -295,6 +295,7 @@
     if (typeof tick === 'function') tick();
     document.documentElement.dataset.font = store.get('articleFont', 'serif');
     if (A.applyPage) A.applyPage();   // the page color (src/parts/reading.js)
+    if (A.applyLanguage) A.applyLanguage();   // Wikipedia's language (src/parts/language.js)
     document.documentElement.classList.toggle('no-anim', !store.get('animations', true));
   }
   applyPrefs();
@@ -806,6 +807,7 @@
     pg.text.lang = lang;   // for screen readers' voices, hyphens, and quotation marks
     pg.text.append(loading('Retrieving article…'));
     if (!mount(pg.root, token)) return;
+    A.markLanguage?.();   // “Deutsch” by the title, if that isn't the language chosen (src/parts/language.js)
     setStatus(`Retrieving “${title}”…`, true);
     // Timing marks for each step (read by tools/test; nothing is recorded or sent).
     const mark = (step) => performance.mark('article:' + step, { detail: title });
@@ -1004,9 +1006,9 @@
     const suggest = didYouMean ? h('p', { class: 'dym' }, 'Did you mean ',
       h('button', { onclick: () => go(route('search', didYouMean), { replace: true }) }, didYouMean), '?') : null;
     // Searched only the library: Offline mode, no connection, or "Use the offline library first".
-    const libOnly = hasLib && (isOffline() || !Wiki.connected() || store.get('libraryFirst', false));
+    const libOnly = hasLib && Wiki.libraryOnly();
     pg.railIn.append(h('div', { class: 'note' }, pages.length ? `${pages.length} best matches for “${q}”.` : libOnly ? 'No matches in the offline library.' : 'No matches found.'),
-      h('hr'), railLink(`Search Wikipedia for “${q}”`, () => window.e2k.openExternal(`https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(q)}&fulltext=1`), 'sub'));
+      h('hr'), railLink(`Search Wikipedia for “${q}”`, () => window.e2k.openExternal(Wiki.searchUrl(q)), 'sub'));
     if (!pages.length && libOnly) {
       // The library only finds titles that start with what was typed, so suggest articles it has that start with part
       // of it ("Apollo 11 lunar sample display" → "Apollo 11").
@@ -1053,7 +1055,7 @@
           ex.append(i % 2 ? h('strong', {}, txt) : txt);
         });
         // No free picture (a logo or poster Wikipedia leaves out): an icon for the kind of subject instead of a blank.
-        return h('button', { class: 'res', onclick: () => openArticle(p.title, linkFrom()) },
+        return h('button', { class: 'res', onclick: () => openArticle(p.ref || p.title, linkFrom()) },
           p.thumbnail?.url ? h('i', { class: 'th', style: bg(https(p.thumbnail.url)) }) : h('i', { class: 'th ph' }, E2KKinds.icon(svg, p.description)),
           h('div', {}, h('b', {}, p.title), p.description ? h('span', {}, p.description) : null, ex));
       })));
@@ -1066,7 +1068,7 @@
     setStatus('Finding a random article…', true);
     const s = await Wiki.random();
     if (!live(token)) return;
-    go(route('article', s.titles?.normalized || s.title), { replace: true });
+    go(route('article', s.ref || s.titles?.normalized || s.title), { replace: true });
   }
 
   part('explore');   // src/parts/explore.js
@@ -1096,6 +1098,7 @@
   part('search-box');   // src/parts/search-box.js
   part('connection');   // src/parts/connection.js
   part('reading');   // src/parts/reading.js
+  part('language');   // src/parts/language.js
   part('volume');   // src/parts/volume.js
 
   // ---------- window controls ----------

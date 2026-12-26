@@ -59,6 +59,7 @@ E2KParts['toolbar'] = (A) => {
     smaller: () => setFontScale(store.get('fontScale', 1) - 0.1),
     normal: () => setFontScale(1),
     reading: () => A.openReading(),
+    language: () => A.openLanguage(),
     mute: () => A.toggleMute(),
     world: () => orb('world').run(),
     activities: () => orb('activities').run(),

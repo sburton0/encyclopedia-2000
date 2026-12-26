@@ -20,6 +20,18 @@
 [data-theme="classic"] .statusbar .rdbtn .aa, [data-theme="disc"] .statusbar .rdbtn .aa { color: #000; }
 [data-theme="classic"] .statusbar .rdbtn.open { background: #000080; color: #fff; box-shadow: none; }
 [data-theme="classic"] .statusbar .rdbtn.open .aa { color: #fff; }
+/* The Wikipedia language: its button, menu, and the label by an article's title (src/parts/language.js) */
+.statusbar .lgbtn { cursor: default; padding: 0 8px 2px; }
+.statusbar .lgbtn:hover { background: rgba(255, 255, 255, .06); }
+.statusbar .lgbtn.open { background: rgba(245, 166, 35, .16); box-shadow: inset 0 0 0 1px var(--orange); }
+.statusbar .lgbtn:focus-visible { outline: 1px dotted currentColor; outline-offset: -3px; }
+.lgbtn b { font: 600 11.5px "Segoe UI"; letter-spacing: .5px; color: #fff; }
+.statusbar .lgbtn .caret { margin-left: 2px; }
+[data-theme="classic"] .statusbar .lgbtn b, [data-theme="disc"] .statusbar .lgbtn b { color: #000; }
+[data-theme="classic"] .statusbar .lgbtn.open { background: #000080; color: #fff; box-shadow: none; }
+[data-theme="classic"] .statusbar .lgbtn.open b { color: #fff; }
+.lgtag { flex: none; align-self: center; margin-top: 6px; padding: 2px 9px 3px; border: 1px solid rgba(255, 255, 255, .55); background: rgba(0, 0, 0, .28); color: #fff; font: 600 12px "Segoe UI"; }
+[data-theme="classic"] .lgtag { color: #000; background: #dfdfdf; border-color: #808080; }
 /* The narrowest windows (980 pixels is the smallest): the clock gives way, so the rest still fits. */
 @media (max-width: 1060px) { .statusbar #clock { display: none; } .statusbar #netbtn { border-right: 0; } }
 
@@ -54,6 +66,12 @@
 .readpop .f-serif b { font-family: Georgia, "Times New Roman", serif; }
 .readpop .f-sans b { font-family: "Segoe UI", Tahoma, sans-serif; }
 .readpop .f-hyper b { font-family: "Atkinson Hyperlegible Next", sans-serif; }
+/* The Wikipedia language menu */
+.readpop.lgpop { width: 250px; }
+.lgpop .it { margin: 0; }
+.lgpop .it b { font: 400 14px "Segoe UI"; }
+.lgpop .it .c { margin-left: auto; color: #8f9dbd; font-size: 11px; }
+.lgpop .auto { margin: 2px 8px 6px; }
 /* Text size */
 .readpop .size { display: flex; align-items: center; gap: 6px; }
 .readpop .size button { height: 26px; min-width: 34px; padding: 0 8px; background: rgba(255, 255, 255, .06); border: 1px solid var(--ink-3); color: #fff; font: 600 13px Georgia, serif; }

@@ -35,6 +35,8 @@ E2KParts.media = (A) => {
   async function articleMedia(title) {
     const items = [], spoken = [], lang = E2KLang.of(title);
     for (const it of (await Wiki.mediaList(title)).items || []) {
+      // A sound linked as a download is listed a second time under another name ("Medium:…" in German).
+      if (!/^File:/.test(it.title)) continue;
       const caption = (it.caption?.text || '').trim();
       if (it.type === 'audio' && it.audio_type === 'spoken') spoken.push({ file: it.title });
       if (it.type === 'image') {

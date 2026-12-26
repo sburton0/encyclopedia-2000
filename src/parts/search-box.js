@@ -43,7 +43,7 @@ E2KParts['search-box'] = (A) => {
     q.value = it.title;
     hideSuggest();
     q.blur();
-    openArticle(it.title);
+    openArticle(it.ref || it.title);
   }
   // Enter and the Search button show the results page. Enter opens a suggestion only if one was picked with the arrow keys.
   function submit({ fromButton = false } = {}) {
@@ -63,7 +63,7 @@ E2KParts['search-box'] = (A) => {
       try {
         const r = await Wiki.searchTitles(v);
         if (t !== sugToken || document.activeElement !== q) return;
-        const items = (r.pages || []).map((p) => ({ title: p.title, desc: p.description, thumb: https(p.thumbnail?.url) }));
+        const items = (r.pages || []).map((p) => ({ title: p.title, ref: p.ref, desc: p.description, thumb: https(p.thumbnail?.url) }));
         // In Offline mode only the library is searched; the last row goes back online and searches again.
         if (isOffline() && navigator.onLine) {
           items.push({ title: 'Go online to search all of Wikipedia', desc: 'You’re in Offline mode. Only the offline library is searched.', icon: 'globe',
@@ -86,7 +86,7 @@ E2KParts['search-box'] = (A) => {
     e.stopPropagation();
     if (!sug.hidden) return hideSuggest();
     q.focus();
-    showSuggest(recentTitles().map((t) => ({ title: t, desc: 'Recently viewed' })), 'No recently viewed articles');
+    showSuggest(recentTitles().map((t) => ({ title: E2KLang.show(t), ref: t, desc: 'Recently viewed' })), 'No recently viewed articles');
   });
 
   return { hideSuggest };

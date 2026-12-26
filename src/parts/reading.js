@@ -167,6 +167,7 @@ E2KParts['reading'] = (A) => {
   function open() {
     if (pop) return close();
     A.fn.closeNet();
+    A.closeLanguage?.();
     pop = h('div', { class: 'readpop', role: 'menu', 'aria-label': 'Reading options', onmousedown: (e) => e.stopPropagation() });
     pop.replaceChildren(...build().childNodes);
     pop.addEventListener('keydown', (e) => {

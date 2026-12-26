@@ -1,7 +1,7 @@
 // Tools > Options: a tabbed settings dialog with OK, Cancel, and Apply.
 // Changes are staged in `draft` and only saved on OK or Apply. "Clear" and "Reset" act immediately.
 window.E2KOptions = (() => {
-  const RENDERER_KEYS = ['theme', 'clock24', 'units', 'startupSound', 'startOn', 'clicks', 'voice', 'rate', 'fontScale', 'articleFont', 'readingPage', 'animations', 'volume', 'muted',
+  const RENDERER_KEYS = ['theme', 'clock24', 'units', 'startupSound', 'startOn', 'clicks', 'voice', 'rate', 'fontScale', 'articleFont', 'readingPage', 'wikiLang', 'animations', 'volume', 'muted',
     'dlSounds', 'dlVideos', 'dlSpoken', 'dlPictures'];
 
   // Scrolls an Options group (by its title, such as 'Units') into view, for links straight to one setting.
@@ -38,6 +38,7 @@ window.E2KOptions = (() => {
       fontScale: store.get('fontScale', 1),
       articleFont: store.get('articleFont', 'serif'),
       readingPage: store.get('readingPage', 'light'),
+      wikiLang: E2KLang.chosen(),
       animations: store.get('animations', true),
       // What downloaded articles bring with them (Storage).
       dlSounds: store.get('dlSounds', true),
@@ -147,7 +148,13 @@ window.E2KOptions = (() => {
       sample.dataset.font = draft.articleFont;
       sample.dataset.page = draft.readingPage === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : draft.readingPage;
     });
+    const langSel = h('select', { class: 'oselect', 'aria-label': 'Wikipedia language', onchange: () => set('wikiLang', langSel.value) },
+      ...E2KLang.codes.map((c) => h('option', { value: c }, c === 'en' ? 'English' : `${E2KLang.nameOf(c)} (${E2KLang.english(c)})`)));
+    refreshers.push(() => { langSel.value = draft.wikiLang; });
     const reading = h('div', { class: 'opane' },
+      group('Wikipedia language',
+        h('div', { class: 'orow' }, h('span', { class: 'olabel' }, 'Read in'), langSel),
+        h('p', { class: 'onote' }, 'The language of articles, search, and pictures. Menus stay in English. Also in the status bar.')),
       group('Articles',
         h('div', { class: 'orow' }, h('span', { class: 'olabel' }, 'Text size'), sizeSlider, sizeOut),
         h('div', { class: 'orow top' }, h('span', { class: 'olabel' }, 'Font'),
@@ -278,7 +285,7 @@ window.E2KOptions = (() => {
       window.e2k.notice.refresh();
       window.e2k.update.settingsChanged();
       if (draft.units !== E2KUnits.system()) E2KUnits.clearPicks();
-      ['theme', 'clock24', 'units', 'startupSound', 'startOn', 'clicks', 'voice', 'rate', 'articleFont', 'readingPage', 'animations', 'dlSounds', 'dlVideos', 'dlSpoken', 'dlPictures'].forEach((k) => store.set(k, draft[k]));
+      ['theme', 'clock24', 'units', 'startupSound', 'startOn', 'clicks', 'voice', 'rate', 'articleFont', 'readingPage', 'wikiLang', 'animations', 'dlSounds', 'dlVideos', 'dlSpoken', 'dlPictures'].forEach((k) => store.set(k, draft[k]));
       api.setFontScale(draft.fontScale);
       E2KAudio.setVolume(draft.volume / 100);
       E2KAudio.setMuted(draft.muted);

@@ -175,13 +175,17 @@ window.Wiki = (() => {
     if (libraryFirst()) return here();
     try { return await online(); } catch (e) { return here(); }
   }
+  // (Its library is in English: with another language chosen, it's used only when Wikipedia can't be reached.)
+  const libraryOnly = () => offlineMode() || !connected() || (pref('libraryFirst', false) && E2KLang.chosen() === 'en');
   async function search(online, offline) {
     if (!(await library())) return online();
-    if (libraryFirst()) return offline();
+    if (libraryOnly()) return offline();
     try { return await online(); } catch (e) { return offline(); }
   }
   // Offline results get the article's first sentence as their snippet (escaped, since the results page reads it as HTML).
   const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // What Wikipedia's search found, each with the name the app keeps it by ("de:Mond").
+  const named = (lang) => (r) => ({ ...r, pages: (r.pages || []).map((p) => ({ ...p, ref: E2KLang.ref(lang, p.title) })) });
   const libTitles = async (q, n, deep) => (await lib.titles(q, n, deep)).map((t) => ({ title: t.title, description: '', excerpt: esc(t.extract || ''), thumbnail: t.thumb ? { url: t.thumb } : null }));
 
   // ---------- Home and the almanac offline ----------
@@ -229,6 +233,7 @@ window.Wiki = (() => {
 
   return {
     library,
+    libraryOnly,
     sharpen,
     connected,
     featured: (date) => feed(() => get(`${BASE}/api/rest_v1/feed/featured/${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())}`),
@@ -261,28 +266,32 @@ window.Wiki = (() => {
       .then((r) => Object.fromEntries((r.query?.pages || []).map((p) => [p.title, p.revisions?.[0]?.slots?.main?.content || '']))),
     // Not through the browser's cache: it sends identical requests made at the same time one after another (to see if it
     // can reuse the first answer), which made the Articles page's random picks arrive in a line instead of together.
-    random: () => search(() => get(`${BASE}/api/rest_v1/page/random/summary`, 'json', true, { cache: 'no-store' }), async () => { const r = await lib.random(); if (!r) throw new Error('The library is empty'); return libSummary(r); }),
+    // (ref: the name the app keeps the article by, in the language chosen; the library's are in English.)
+    random: (lang = E2KLang.chosen()) => search(() => get(`${E2KLang.host(lang)}/api/rest_v1/page/random/summary`, 'json', true, { cache: 'no-store' })
+      .then((s) => ({ ...s, ref: E2KLang.ref(lang, s.titles?.normalized || s.title) })), async () => { const r = await lib.random(); if (!r) throw new Error('The library is empty'); return libSummary(r); }),
     // Several random articles in one request, each shaped like a summary (title, description, extract, thumbnail), for
     // Browse's cards. One request rather than many: Wikipedia refuses bursts of single random requests (HTTP 429,
     // found 2026-11-14). The picture is the article's own lead picture, as the article shows it: pilicense=any includes
     // non-free ones such as film posters (without it, Agent Orange (film) had none). Offline, from the library.
-    randomMany: (n) => search(async () => {
-      const r = await get(`${BASE}/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=random&grnnamespace=0&grnfilterredir=nonredirects&grnlimit=${n}`
+    randomMany: (n, lang = E2KLang.chosen()) => search(async () => {
+      const r = await get(`${E2KLang.host(lang)}/w/api.php?action=query&format=json&formatversion=2&origin=*&generator=random&grnnamespace=0&grnfilterredir=nonredirects&grnlimit=${n}`
         + '&prop=description|pageimages|pageprops&ppprop=disambiguation&piprop=thumbnail&pithumbsize=320&pilicense=any&pilimit=max', 'json', true, { cache: 'no-store' });
       // Disambiguation pages ("may refer to:" lists) are left out.
-      return (r.query?.pages || []).filter((p) => !p.pageprops || !('disambiguation' in p.pageprops)).map((p) => ({ title: p.title, titles: { normalized: p.title }, description: p.description || '', extract: (p.extract || '').trim(),
+      return (r.query?.pages || []).filter((p) => !p.pageprops || !('disambiguation' in p.pageprops)).map((p) => ({ title: p.title, ref: E2KLang.ref(lang, p.title), titles: { normalized: p.title }, description: p.description || '', extract: (p.extract || '').trim(),
         thumbnail: p.thumbnail?.source ? { source: p.thumbnail.source } : null }));
     }, async () => (await Promise.all(Array.from({ length: n }, () => lib.random().then((x) => (x ? libSummary(x) : null), () => null)))).filter(Boolean)),
     // Online, random articles come without their opening text (asking for it makes Wikipedia take a second or more);
-    // this gets it for the ones shown, in one request: { title: text }. Offline, the library's already have it.
-    openings: (titles) => (libraryFirst() || !titles.length ? Promise.resolve({}) : get(`${BASE}/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=extracts&exintro=1&explaintext=1&exsentences=3&exlimit=max&titles=${encodeURIComponent(titles.join('|'))}`)
-      .then((r) => Object.fromEntries((r.query?.pages || []).map((p) => [p.title, (p.extract || '').trim()])), () => ({}))),
-    searchTitles: (q) => search(() => get(`${BASE}/w/rest.php/v1/search/title?q=${encodeURIComponent(q)}&limit=8`), async () => ({ pages: await libTitles(q, 8) })),
+    // this gets it for the ones shown (all in one language), in one request: { ref: text }. Offline, the library's
+    // already have it.
+    openings: (refs) => (libraryOnly() || !refs.length ? Promise.resolve({}) : get(`${at(refs[0]).base}/w/api.php?action=query&format=json&formatversion=2&origin=*&prop=extracts&exintro=1&explaintext=1&exsentences=3&exlimit=max&titles=${encodeURIComponent(refs.map((r) => at(r).title).join('|'))}`)
+      .then((r) => Object.fromEntries((r.query?.pages || []).map((p) => [E2KLang.ref(at(refs[0]).lang, p.title), (p.extract || '').trim()])), () => ({}))),
+    searchTitles: (q, lang = E2KLang.chosen()) => search(() => get(`${E2KLang.host(lang)}/w/rest.php/v1/search/title?q=${encodeURIComponent(q)}&limit=8`).then(named(lang)), async () => ({ pages: await libTitles(q, 8) })),
     // Offline, results are titles that start with what was typed (the library's word search isn't readable here yet).
-    searchPages: (q) => search(() => get(`${BASE}/w/rest.php/v1/search/page?q=${encodeURIComponent(q)}&limit=20`), async () => ({ pages: await libTitles(q, 20, true) })),
+    searchPages: (q, lang = E2KLang.chosen()) => search(() => get(`${E2KLang.host(lang)}/w/rest.php/v1/search/page?q=${encodeURIComponent(q)}&limit=20`).then(named(lang)), async () => ({ pages: await libTitles(q, 20, true) })),
     // Wikipedia's spelling suggestion for a search ("napolean" -> "napoleon"), or '' if it has none.
-    spelling: (q) => (libraryFirst() ? Promise.resolve('') : get(`${BASE}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srinfo=suggestion&srprop=&srlimit=1&format=json&formatversion=2&origin=*`)
+    spelling: (q, lang = E2KLang.chosen()) => (libraryOnly() ? Promise.resolve('') : get(`${E2KLang.host(lang)}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&srinfo=suggestion&srprop=&srlimit=1&format=json&formatversion=2&origin=*`)
       .then((r) => r.query?.searchinfo?.suggestion || '', () => '')),
+    searchUrl: (q) => `${E2KLang.host(E2KLang.chosen())}/w/index.php?search=${encodeURIComponent(q)}&fulltext=1`,
     pageUrl: (ref) => `${at(ref).base}/wiki/${enc(at(ref).title)}`,
     // Download a Category (online only). An article's categories (not the hidden, maintenance ones), each with how
     // many articles it holds: [{ name, count }].

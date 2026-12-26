@@ -43,6 +43,7 @@ E2KParts['connection'] = (A) => {
   async function openNet() {
     if (netPop) return closeNet();
     A.closeReading?.();
+    A.closeLanguage?.();
     const st = await window.e2k.library.state().catch(() => null);
     if (netPop) return;
     const has = !!(st && st.open), off = isOffline();

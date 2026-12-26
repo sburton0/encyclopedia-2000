@@ -21,6 +21,7 @@
     pt: { name: 'Português', file: 'Ficheiro|Arquivo|Imagem', ns: 'Discussão|Usuário|Usuária|Usuário\\(a\\)|Utilizador|Utilizadora|Utilizador\\(a\\)|Wikipédia|Predefinição|Ajuda|Categoria|Livro|Módulo|Evento|Tópico|Multimédia|Especial|WP|CAT|PRE',
       drop: 'referências|notas|notas e referências|referências e notas|bibliografia|ligações externas|links externos|leitura adicional|leituras adicionais|fontes' },
   };
+  const ENGLISH = { en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese' };
   const codes = Object.keys(L);
   const others = codes.filter((c) => c !== 'en').join('|');
   const REF = new RegExp(`^(${others}):(.+)$`, 's');
@@ -40,6 +41,9 @@
     of: (r) => parse(r).lang,
     rules: (lang) => L[lang] || L.en,
     nameOf: (lang) => (L[lang] || L.en).name,
+    english: (lang) => ENGLISH[lang] || ENGLISH.en,   // its name in English, for messages and screen readers
+    // The language chosen for Wikipedia (the status bar's menu, or Options › Reading). Only the page keeps settings.
+    chosen: () => { try { const v = JSON.parse(localStorage.getItem('e2k.wikiLang')); return L[v] ? v : 'en'; } catch { return 'en'; } },
     host: (lang) => `https://${L[lang] ? lang : 'en'}.wikipedia.org`,
     // A message naming articles in quotation marks, without their language prefixes.
     text: (msg) => (typeof msg === 'string' ? msg.replace(QUOTED, '“') : msg),
