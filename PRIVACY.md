@@ -8,7 +8,7 @@ Encyclopedia 2000 is a free desktop encyclopedia for Windows, Mac, and Linux. It
 
 The app saves a few things so it works the way you left it. They're stored only on your computer and are never sent anywhere:
 
-- Your settings from Tools → Options, such as sound, text size, and startup choices
+- Your settings from Tools → Options, such as sound, text size, Wikipedia language, and startup choices
 - Your favorites and their folders, and the activities you've starred
 - Your history: the articles you've read and when (Recently viewed is its newest few)
 - Articles you download for offline reading, with their pictures and sounds (and videos, if you choose them)
@@ -28,7 +28,7 @@ To show you articles and keep itself up to date, the app connects to these servi
 
 | Service | Why |
 | --- | --- |
-| **Wikipedia** (en.wikipedia.org) | Articles, search, featured content, and "On this day" events |
+| **Wikipedia** (en.wikipedia.org, or the site for the language you choose: es, fr, de, it, or pt.wikipedia.org) | Articles, search, featured content, "On this day" events, and which languages an article is available in |
 | **Wikimedia Commons** (upload.wikimedia.org and commons.wikimedia.org) | Pictures, videos, and sounds, and the Media of the Day and Featured Sounds lists |
 | **Wikimedia** (wikimedia.org) | Pictures of math formulas in articles |
 | **Wikidata** (query.wikidata.org) | Facts in World Explorer and Lifelines |
@@ -37,7 +37,7 @@ To show you articles and keep itself up to date, the app connects to these servi
 | **apt.encyclopedia2000.com** | Linux, if you installed the .deb: your computer's own update check (Update Manager, Software Updater, or `apt update`) reads the list of versions here and downloads new ones, like any other software source. The app itself doesn't contact it. It's stored on Cloudflare R2, which processes your IP address to deliver it, as any web host does |
 | **flatpak.encyclopedia2000.com** | Linux, if you installed the Flatpak: Flatpak (or your software center) reads the list of versions here and downloads new ones, with your other apps' updates. The app itself doesn't contact it. It's stored on Cloudflare R2, which processes your IP address to deliver it, as any web host does |
 | **Flathub** (dl.flathub.org) | Only when installing or updating the Flatpak: Flatpak downloads the shared parts Electron apps use (the runtime) from Flathub, if they aren't already on your computer. Flathub's privacy policy applies |
-| **Kiwix** (opds.library.kiwix.org and download.kiwix.org) | Only if you use the offline library: the list of library files, their sizes, and new editions (when you open **Tools → Offline Library**, at most once a day, and otherwise at most once a month once you have a library), and the address of each download |
+| **Kiwix** (opds.library.kiwix.org and download.kiwix.org) | Only if you use the offline library: the list of library files, their sizes, and new editions (when you open **Tools → Offline Library**, at most once a day for each language you look at, and otherwise at most once a month once you have a library), and the address of each download |
 | **Download mirrors** (listed by Kiwix, for example dumps.wikimedia.org and your.org) | Only while you download an offline library: the file itself, from mirror servers run by universities, companies, and volunteers. The app uses them in the order Kiwix lists |
 
 These services are covered by their own privacy policies: the [Wikimedia Foundation Privacy Policy](https://foundation.wikimedia.org/wiki/Policy:Privacy_policy) for Wikipedia, Wikimedia Commons, and Wikidata, the [GitHub Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) for GitHub, and Kiwix's and each mirror operator's own policies for library downloads.
