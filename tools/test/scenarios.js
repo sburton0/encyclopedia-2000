@@ -1299,9 +1299,12 @@ module.exports = [
       t.check('Esc closes it, and the focus returns to the button', !(await t.js('return !!document.querySelector(".lgpop");')) && (await at()) === 'lgbtn' && (await btn()).open === 'false');
       await t.key('Enter'); await t.sleep(200);
       for (let i = 0; i < 3; i++) await t.key('Down');
-      await t.key('Enter'); await t.sleep(400);
+      await t.key('Enter');
+      // (Announced a moment later; macOS slows timers in a window that isn't in front, like the lab's.)
+      const heard = await t.waitFor('[...document.querySelectorAll("[aria-live]")].some((x) => /Wikipedia language: German/.test(x.textContent))', 3000);
+      await t.sleep(300);
       b = await btn();
-      t.check('Enter chooses German: DE in the status bar, the menu closed, the choice announced', b.text === 'DE▴' && b.label === 'Wikipedia language: German' && b.open === 'false' && await t.js('return [...document.querySelectorAll("[aria-live]")].some((x) => /Wikipedia language: German/.test(x.textContent));'), JSON.stringify(b));
+      t.check('Enter chooses German: DE in the status bar, the menu closed, the choice announced', b.text === 'DE▴' && b.label === 'Wikipedia language: German' && b.open === 'false' && heard, JSON.stringify({ ...b, heard }));
       t.check('…and the focus is on the button, or already on the new article\'s title', await t.js('const a = document.activeElement; return a.id === "lgbtn" || a.matches(".band h1");'), await t.js('return document.activeElement.outerHTML.slice(0, 120);'));
       t.check('The article on screen opens in German', await t.waitFor('document.querySelector(".band h1")?.textContent === "Mond" && ' + ready, 30000));
       await t.js('E2K.openArticle("Moon");');
