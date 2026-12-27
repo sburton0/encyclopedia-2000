@@ -23,8 +23,51 @@ const savedPicture = (file) => {
 const savedFile = async (t, file) => { for (let i = 0; i < 100 && !fs.existsSync(file); i++) await t.sleep(200); await t.sleep(300); return savedPicture(file); };
 
 const KNOTS = 'wikipedia_en_knots';            // 18 MB: big enough to pause or quit partway (Ray Charles is one piece)
-const label = (q) => `[...document.querySelectorAll('.offline .packs button, .dialog .go')].find((b) => b.textContent.trim() === ${JSON.stringify(q)})`;
-const openLibrary = async (t) => { await t.js('E2KLibrary.open(E2K);'); await t.waitFor('document.querySelector(".offline .status")'); await t.sleep(1200); };
+// A button by its text, in the newest window first (a question is on top of the window that asked it).
+const label = (q) => `[...document.querySelectorAll('.overlay')].reverse().flatMap((o) => [...o.querySelectorAll('button')]).filter((b) => b.getClientRects().length).find((b) => b.textContent.trim() === ${JSON.stringify(q)})`;
+const openLibrary = async (t) => { await t.js('E2KLibrary.open(E2K);'); await t.waitFor('document.querySelector(".offline .inst, .wz h2")'); await t.sleep(1200); };
+// The test library's row in Kiwix's catalog has arrived (its packs are for one language at a time).
+const catalogIn = (t, id = 'test') => t.waitFor(`(async () => !!(await window.e2k.library.state()).packs.find((p) => p.id === '${id}')?.url)()`, 20000);
+const { makeZim, GERMAN } = require('./make-zim.js');
+// The made-up German library, as if it were installed (or a file of the user's own).
+const germanIn = (dir, own = false) => {
+  const file = 'wikipedia_de_top_maxi_2026-12.zim';
+  fs.mkdirSync(dir, { recursive: true });
+  const size = makeZim(path.join(dir, file), GERMAN);
+  return { dir, current: { pack: 'de:top_maxi', file, date: '2026-12-01', size, ...(own ? { own } : {}) }, download: null, checked: 0 };
+};
+// A stand-in for Kiwix: a catalog of the libraries given ({ name, flavour, size } and, for ones that can be downloaded,
+// data), each sent at about `rate` bytes a second. No internet, and slow enough to look around during a download.
+async function standIn(port, libs, rate = 3e6) {
+  const http = require('http'), crypto = require('crypto'), P = 256 * 1024, base = `http://127.0.0.1:${port}/zim/`;
+  const fileOf = (l) => `${l.name}_${l.flavour}_2026-12.zim`, asked = [];
+  const server = http.createServer(async (q, r) => {
+    const u = new URL(q.url, base), lib = libs.find((l) => u.pathname.includes(fileOf(l)));
+    if (u.pathname === '/catalog') {
+      asked.push(u.searchParams.get('name'));
+      return r.end('<feed>' + libs.filter((l) => l.name === u.searchParams.get('name')).map((l) => `<entry><name>${l.name}</name><flavour>${l.flavour}</flavour><updated>2026-12-01T00:00:00Z</updated><link rel="http://opds-spec.org/acquisition/open-access" type="application/x-zim" href="${base}${fileOf(l)}" length="${l.size || l.data.length}"/></entry>`).join('') + '</feed>');
+    }
+    if (!lib?.data) { r.statusCode = 404; return r.end(); }
+    if (u.pathname.endsWith('.meta4')) {
+      const hashes = []; for (let i = 0; i < lib.data.length; i += P) hashes.push(crypto.createHash('sha1').update(lib.data.subarray(i, i + P)).digest('hex'));
+      return r.end(`<metalink><file><size>${lib.data.length}</size><pieces length="${P}" type="sha-1">${hashes.map((x) => `<hash>${x}</hash>`).join('')}</pieces><url priority="1">${base}${fileOf(lib)}</url></file></metalink>`);
+    }
+    const m = /bytes=(\d+)-(\d+)/.exec(q.headers.range || ''), part = lib.data.subarray(+m[1], +m[2] + 1);
+    r.statusCode = 206;
+    for (let i = 0; i < part.length && !r.destroyed; i += P / 2) { r.write(part.subarray(i, i + P / 2)); await new Promise((ok) => setTimeout(ok, (P / 2 / rate) * 1000)); }
+    r.end();
+  });
+  await new Promise((ok) => server.listen(port, '127.0.0.1', ok));
+  return { asked, close: () => { server.closeAllConnections?.(); server.close(); } };
+}
+// German Essentials (with a real file behind it) and the other German and English libraries, at their real sizes.
+const germanCatalog = (dir, mb = 12) => {
+  const file = path.join(dir, 'served.zim');
+  makeZim(file, { ...GERMAN, pad: mb * 1024 * 1024 });
+  const en = 'wikipedia_en_', de = 'wikipedia_de_';
+  return [{ name: de + 'top', flavour: 'maxi', data: fs.readFileSync(file) }, { name: de + 'top', flavour: 'nopic', size: 1277264387 }, { name: de + 'all', flavour: 'maxi', size: 50179759187 }, { name: de + 'all', flavour: 'nopic', size: 19932013501 },
+    { name: en + 'top', flavour: 'maxi', size: 7.7e9 }, { name: en + 'top', flavour: 'nopic', size: 3.5e9 }, { name: en + 'all', flavour: 'maxi', size: 127e9 }, { name: en + 'all', flavour: 'nopic', size: 52.7e9 }];
+};
 // What's New belongs to one release (0.6.3); the bug-fix releases after it don't show it by themselves, only from Help.
 const WHATS_NEW_FOR = /version: '([\d.]+)'/.exec(fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'parts', 'whats-new.js'), 'utf8'))[1];
 // As if the last version seen was 0.4: it shows once the page loads again, if this is its release; if not, it must stay
@@ -1865,11 +1908,16 @@ module.exports = [
     route: 'home', env: { E2K_LIBRARY_TEST: '1' },
     async run(t) {
       await openLibrary(t);
-      t.check('Kiwix\'s catalog loads (every pack has a size)', await t.waitFor('[...document.querySelectorAll(".offline .pack .size")].filter((e) => /GB|MB/.test(e.textContent)).length >= 5', 20000));
-      const text = await t.js('return document.querySelector(".offline").innerText;');
-      t.check('Essentials is described as 220,000 articles', text.includes('220,000'));
-      t.check('No library yet', /No offline library yet/.test(text));
-      t.check('The Support Kiwix button is there', text.includes('Support Kiwix'));
+      t.check('With no library, the walkthrough opens', await t.js('return !!document.querySelector(".wz") && !document.querySelector(".offline");'));
+      t.check('Kiwix\'s catalog loads', await catalogIn(t));
+      const names = Object.fromEntries((await t.lib()).packs.filter((p) => p.size).map((p) => [p.id, Math.round(p.size / 1e8) / 10]));
+      t.check('…with every English library\'s size, and no other language\'s', ['top_maxi', 'top_nopic', 'all_maxi', 'all_nopic'].every((p) => names[p] > 1) && !Object.keys(names).some((n) => n.includes(':')), JSON.stringify(names));
+      await t.js(`${label('Next ›')}.click();`);
+      const rows = await t.js('return [...document.querySelectorAll(".wz .o")].map((o) => o.innerText.replace(/\\s+/g, " "));');
+      t.check('Essentials and Everything are offered with their sizes', /Essentials.*GB/.test(rows[0]) && /Everything.*7 million.*GB/.test(rows[1]), rows.join(' / '));
+      // The other languages, for real: each is in Kiwix's catalog under the name the app expects.
+      const all = await t.js(`const out = {}; for (const l of ['es', 'fr', 'de', 'it', 'pt']) { const s = await window.e2k.library.catalog(l); out[l] = s.packs.filter((p) => p.lang === l && p.kind !== 'test' && p.size > 5e8 && p.url).length; } return out;`);
+      t.check('Kiwix has all four libraries in each of the other five languages', Object.values(all).every((n) => n === 4), JSON.stringify(all));
       await t.shot('offline-library');
     },
   },
@@ -1878,7 +1926,7 @@ module.exports = [
     route: 'home', env: { E2K_LIBRARY_TEST: '1' },
     async run(t) {
       await openLibrary(t);
-      await t.waitFor(`${label('Download')} && document.querySelectorAll('.offline .pack .size').length >= 5`, 20000);
+      await catalogIn(t);
       const r = await t.js('return await window.e2k.library.download("test");');
       t.check('The download starts', !r.error, r.error || '');
       const s = await waitInstalled(t);
@@ -1907,7 +1955,7 @@ module.exports = [
     route: 'home', env: { E2K_LIBRARY_TEST: KNOTS },
     async run(t) {
       await openLibrary(t);
-      await t.waitFor('document.querySelectorAll(".offline .pack .size").length >= 5', 20000);
+      await catalogIn(t);
       await t.js('window.e2k.library.download("test");');
       if (!(await whenPartway(t))) return t.skip('Paused partway', 'the download finished before it could be paused (fast connection)');
       await t.js('await window.e2k.library.pause();');
@@ -2007,7 +2055,7 @@ module.exports = [
     route: 'home', env: { E2K_LIBRARY_TEST: KNOTS },
     async run(t) {
       await openLibrary(t);
-      await t.waitFor('document.querySelectorAll(".offline .pack .size").length >= 5', 20000);
+      await catalogIn(t);
       await t.js('window.e2k.library.download("test");');
       if (!(await whenPartway(t))) return t.skip('Closed partway', 'the download finished first (fast connection)');
       t.check('The app closed partway through', true);
@@ -2032,36 +2080,38 @@ module.exports = [
     route: 'home', env: { E2K_LIBRARY_TEST: KNOTS },
     async run(t) {
       await openLibrary(t);
-      await t.waitFor('document.querySelectorAll(".offline .pack .size").length >= 5', 20000);
+      await catalogIn(t);
       await t.js('window.e2k.library.download("test");');
       if (!(await whenPartway(t))) return t.skip('Cancelled partway', 'the download finished first (fast connection)');
       // The window redraws on the download's next progress report, a moment later on a slow computer.
-      const greyed = await t.waitFor('[...document.querySelectorAll(".offline .where button")][0]?.disabled && !document.querySelector(".wherenote").hidden', 3000);
-      await t.waitFor('document.querySelectorAll(".offline .pack.dl .acts button").length === 2', 3000);
-      const tops = await t.js('return [...document.querySelectorAll(".offline .pack.dl .acts button")].map((b) => Math.round(b.getBoundingClientRect().top));');
+      const shown = await t.waitFor(`${label('Pause')} && ${label('Cancel Download')} && document.querySelector('.wz .on')?.textContent.includes('Download')`, 3000);
       // The 14 MB test pack can finish during those waits on a fast connection (it did on the lab's Windows PC).
       const now = await t.lib();
       if (now.current && !now.download) return t.skip('Cancelled partway', 'the download finished first (fast connection)');
-      t.check('Change… is greyed out during the download', greyed);
-      t.check('Pause and Cancel are side by side', tops.length === 2 && Math.abs(tops[0] - tops[1]) <= 2, tops.join(', '));
+      t.check('The walkthrough goes to its Download step, with Pause and Cancel Download', shown);
       await t.shot('downloading');
       await t.js('await window.e2k.library.cancel();');
       await t.sleep(500);
       const s = await t.lib();
       t.check('The download is gone', !s.download);
+      t.check('The walkthrough goes back to the folder', /Where should it go/.test(await t.js('return document.querySelector(".wz h2").textContent;')));
       t.check('Its partial file is deleted', !libFiles(s.dir).some((f) => f.endsWith('.part')), libFiles(s.dir).join(', '));
     },
   },
   {
-    name: 'low-space', group: 'Offline library', title: 'Not enough space: packs greyed out with the reason',
+    name: 'low-space', group: 'Offline library', title: 'Not enough space: the walkthrough says why on its Folder step, and what would help',
     route: 'home', env: { E2K_LIBRARY_TEST: '1', E2K_FAKE_FREE: String(3e9) },
     async run(t) {
       await openLibrary(t);
-      await t.waitFor('document.querySelectorAll(".offline .pack .size").length >= 5', 20000);
-      await t.sleep(800);
-      const off = await t.js('return [...document.querySelectorAll(".offline .pack.off")].map((p) => p.querySelector(".why")?.textContent || "");');
-      t.check('Packs that don\'t fit are greyed out', off.length >= 2, `${off.length} greyed`);
-      t.check('Each says why', off.every((w) => /Needs|Too big/.test(w)), off.join(' / '));
+      await catalogIn(t);
+      await t.js(`${label('Next ›')}.click();`);
+      await t.js(`${label('Next ›')}.click();`);
+      const r = await t.js(`return { why: [...document.querySelectorAll('.wz .why')].filter((e) => !e.hidden).map((e) => e.textContent).join(), off: ${label('Download')}.disabled };`);
+      t.check('A drive too small for it: it says so, and what to do', /^Too big for this drive, which holds 8\.0 GB\. (Try|Change)/.test(r.why), r.why);
+      t.check('Download is grayed', r.off);
+      await t.js(`${label('‹ Back')}.click(); document.querySelector('.wz .im input').click(); ${label('Next ›')}.click();`);
+      const less = await t.js(`return [...document.querySelectorAll('.wz .why')].filter((e) => !e.hidden).map((e) => e.textContent).join();`);
+      t.check('Without images: how much it needs, and how much is free', /^Needs 3\.\d GB free; 3\.0 GB is free here\./.test(less), less);
       await t.shot('low-space');
     },
   },
@@ -2073,6 +2123,278 @@ module.exports = [
       await openLibrary(t);
       const r = await t.js('return await window.e2k.library.chooseDir();');
       t.check('It says files can\'t be saved there', /can’t save files/.test(r.error || ''), r.error || 'no error');
+    },
+  },
+
+  // ---------- offline library: the windows, and other languages (0.7) ----------
+  {
+    name: 'setup-walk', group: 'Offline library', title: 'The walkthrough in German: each step, closing it mid-download, coming back, pausing, and Go Offline Now',
+    route: 'home', env: { E2K_LIBRARY_CATALOG: 'http://127.0.0.1:18771/catalog' },
+    async run(t) {
+      const kiwix = await standIn(18771, germanCatalog(t.profile), 1.5e6);
+      const h2 = () => t.js('return document.querySelector(".wz h2")?.textContent || "";');
+      const press = async (q) => { await t.js(`${label(q)}.click();`); await t.sleep(300); };
+      try {
+        await t.js('localStorage.setItem("e2k.wikiLang", "\\"de\\""); E2K.applyPrefs();');
+        await openLibrary(t);
+        t.check('It opens on the language chosen for Wikipedia', await t.js('return document.querySelector("#wz-lang").value;') === 'de' && await h2() === 'Take Wikipedia offline');
+        t.check('Kiwix is asked only for that language', kiwix.asked.length === 2 && kiwix.asked.every((n) => n.startsWith('wikipedia_de_')), kiwix.asked.join());
+        const mid = await t.js('const r = document.querySelector(".wz").getBoundingClientRect(); return [r.left + r.width / 2 - innerWidth / 2, r.top + r.height / 2 - innerHeight / 2].map(Math.round);');
+        t.check('It\'s in the middle of the window', mid.every((n) => Math.abs(n) <= 1), mid.join());
+        await t.shot('1-language');
+        await press('Next ›');
+        const two = await t.js('return document.querySelector(".wz .pg").innerText.replace(/\\s+/g, " ");');
+        t.check('Step 2: Essentials and Everything, with sizes and German Wikipedia\'s count', /3\.2 million/.test(two) && /50 GB/.test(two) && /1\.3 GB without them/.test(two), two);
+        await t.shot('2-articles');
+        await t.js('document.querySelector(".wz .im input").click();');
+        t.check('Without images: Everything is 20 GB', /20 GB/.test(await t.js('return document.querySelectorAll(".wz .o")[1].innerText;')));
+        await t.js('document.querySelector(".wz .im input").click();');
+        await press('Next ›');
+        t.check('Step 3: the folder and what will be downloaded', /German Essentials, with images/.test(await t.js('return document.querySelector(".wz .sum").innerText;')));
+        await t.shot('3-folder');
+        await press('‹ Back'); await press('‹ Back'); await press('Next ›'); await press('Next ›');
+        t.check('Back and Next keep the choices', /German Essentials, with images/.test(await t.js('return document.querySelector(".wz .sum").innerText;')));
+        await press('Download');
+        t.check('Step 4: it downloads', await t.waitFor('/^Downloading German Essentials$/.test(document.querySelector(".wz h2").textContent)', 5000), await h2());
+        await whenPartway(t);
+        await t.sleep(900);
+        await t.shot('4-download');
+        await press('Close');
+        t.check('Close leaves it downloading', !(await t.js('return E2KLibrary.isOpen();')) && (await t.lib()).download?.status === 'downloading');
+        await openLibrary(t);
+        t.check('Opening it again comes back to the download', /^Downloading German/.test(await h2()), await h2());
+        await press('Pause');
+        t.check('Pause, then Resume', !!(await t.waitFor(`${label('Resume')}`, 3000)) && (await t.lib()).download?.status === 'paused');
+        await press('Cancel Download');
+        t.check('Cancel Download asks first', !!(await t.js(`return !!${label('Keep downloading')};`)));
+        await press('Keep downloading');
+        await press('Resume');
+        t.check('The last page says it\'s ready', await t.waitFor('document.querySelector(".wz h2").textContent === "Your library is ready"', 30000), await h2());
+        const s = await t.lib();
+        t.check('German Essentials is installed, and known to be German', s.current?.pack === 'de:top_maxi' && s.current.label === 'German Essentials' && s.open?.lang === 'de', JSON.stringify(s.current));
+        await t.shot('5-ready');
+        await press('Go Offline Now');
+        t.check('Go Offline Now does', await t.waitFor('window.e2k.net.offline() && !document.querySelector(".wz")', 5000));
+        await t.sleep(1500);
+        t.check('…and nothing asks about it again', !(await t.js('return !!document.querySelector(".overlay");')));
+      } finally { kiwix.close(); }
+    },
+  },
+  {
+    name: 'setup-closed', group: 'Offline library', title: 'A first library that finishes with the walkthrough closed: a word in the status bar; Offline picked first: it asks',
+    route: 'home', env: { E2K_LIBRARY_CATALOG: 'http://127.0.0.1:18772/catalog' },
+    async run(t) {
+      const kiwix = await standIn(18772, germanCatalog(t.profile, 2), 3e6);
+      try {
+        await t.js('await window.e2k.library.catalog("de"); await window.e2k.library.download("de:top_maxi", {});');
+        await waitInstalled(t);
+        t.check('The status bar says it\'s ready', await t.waitFor('/German Essentials is ready to read offline/.test(document.querySelector(".statusbar").textContent)', 4000), await t.js('return document.querySelector(".statusbar").textContent;'));
+        t.check('…and no window opens', !(await t.js('return !!document.querySelector(".overlay");')));
+        await t.js('await window.e2k.library.remove(); localStorage.setItem("e2k.offlineWhenReady", "true"); await window.e2k.library.download("de:top_maxi", {});');
+        await waitInstalled(t);
+        t.check('After picking Offline, it asks whether to switch', await t.waitFor(`${label('Switch to Offline')}`, 4000));
+      } finally { kiwix.close(); }
+    },
+  },
+  {
+    name: 'setup-problems', group: 'Offline library', title: 'The walkthrough when Kiwix can\'t be reached (Try again), and when a download stops',
+    route: 'home', env: { E2K_LIBRARY_CATALOG: 'http://127.0.0.1:18773/catalog' },
+    async run(t) {
+      const press = async (q) => { await t.js(`${label(q)}.click();`); await t.sleep(400); };
+      const why = () => t.js('return [...document.querySelectorAll(".wz .why")].filter((e) => !e.hidden).map((e) => e.textContent).join(" ");');
+      await openLibrary(t);
+      await t.sleep(2500);
+      await press('Next ›');
+      t.check('No catalog: it says so on the step with the sizes, and Next is grayed', /couldn’t be reached/.test(await why()) && await t.js(`return ${label('Next ›')}.disabled;`), await why());
+      await t.shot('no-catalog');
+      const libs = germanCatalog(t.profile, 2);
+      libs.push({ name: 'wikipedia_en_top', flavour: 'mini', size: 1 });
+      const kiwix = await standIn(18773, libs, 1e6);
+      try {
+        await press('Try again');
+        t.check('Try again gets it', await t.waitFor(`!${label('Next ›')}.disabled`, 5000) && !(await why()), await why());
+        await press('Next ›');
+        await press('Download');   // English Essentials: in the stand-in's catalog, with nothing behind it
+        t.check('A download that stops says why, with Try again', await t.waitFor('/stopped/.test(document.querySelector(".wz h2").textContent)', 8000) && !!(await why()) && !!(await t.js(`return !!${label('Try again')};`)), await why());
+        await t.shot('stopped');
+        await press('Cancel Download'); await press('Cancel download');
+        t.check('Cancelled, it goes back to the folder', /Where should it go/.test(await t.js('return document.querySelector(".wz h2").textContent;')));
+        await press('Cancel');
+        t.check('Cancel closes the walkthrough', !(await t.js('return E2KLibrary.isOpen();')));
+      } finally { kiwix.close(); }
+    },
+  },
+  {
+    name: 'library-switch', group: 'Offline library', title: 'The Offline Library window: choosing a language, what switching means, progress in place, and the new library read in German',
+    route: 'home', needs: 'fixture', env: { E2K_LIBRARY_CATALOG: 'http://127.0.0.1:18774/catalog' },
+    setup: (ctx) => {
+      // The test library as if it were English Essentials.
+      const l = ctx.fixtureIn(path.join(ctx.profile, 'Library')); l.current = { ...l.current, pack: 'top_maxi' };
+      return { library: l };
+    },
+    async run(t) {
+      const kiwix = await standIn(18774, germanCatalog(t.profile), 1.5e6), dir = path.join(t.profile, 'Library'), old = (await t.lib()).current.file;
+      const press = async (q) => { await t.js(`${label(q)}.click();`); await t.sleep(300); };
+      const text = () => t.js('return document.querySelector(".offline").innerText.replace(/\\s+/g, " ");');
+      try {
+        await openLibrary(t);
+        t.check('It opens on the library installed', /English Essentials is installed/.test(await text()) && /Installed/.test(await t.js('return document.querySelector(".lact .go").textContent;')) && await t.js('return document.querySelector(".lact .go").disabled;') || !!(await t.js(`return !!${label('Update')};`)), await text());
+        const r = await t.js('const r = document.querySelector(".offline").getBoundingClientRect(); return [r.left + r.width / 2 - innerWidth / 2, r.top + r.height / 2 - innerHeight / 2].map(Math.round);');
+        t.check('In the middle of the window', Math.abs(r[0]) <= 1 && Math.abs(r[1]) <= 12, r.join());
+        await t.shot('window');
+        await t.js('const s = document.querySelector("#ol-lang"); s.value = "de"; s.dispatchEvent(new Event("change"));');
+        await catalogIn(t, 'de:top_maxi');
+        await t.sleep(300);
+        t.check('German: its own sizes and count', /all 3\.2 million articles/.test(await text()) && /50 GB/.test(await text()) && /without them: 1\.3 GB/.test(await text()), await text());
+        await press('▸More options');
+        t.check('More options has the library-first choices and Open library file…', /Use the offline library first/.test(await text()) && !!(await t.js(`return !!${label('Open library file…')};`)));
+        await t.shot('german-more-options');
+        await press('Switch to this…');
+        const q = await t.js('return document.querySelector(".dialog:not(.offline) .db").innerText;');
+        t.check('It says what switching means', /English Essentials .* will be removed once German Essentials finishes/.test(q) && /reads and searches in German/.test(q) && /English articles still work online/.test(q), q);
+        await t.shot('switch');
+        await press('Switch to German Essentials');
+        await whenPartway(t);
+        await t.sleep(600);
+        t.check('The choices give way to the download; focus is on Pause', await t.js(`return !document.querySelector('.pick').getClientRects().length && document.activeElement === ${label('Pause')};`), await t.js('return document.activeElement.textContent;'));
+        t.check('Change… and Remove… are grayed, and it says why', await t.js(`return ${label('Change…')}.disabled && ${label('Remove…')}.disabled && /cancel the download or let it finish/.test(document.querySelector('.offline').innerText);`));
+        await t.shot('downloading');
+        // Only the progress changes while it goes on.
+        await t.js(`window.__o = []; new MutationObserver((rs) => { for (const r of rs) { const el = r.target.nodeType === 1 ? r.target : r.target.parentElement; if (!el.closest('.bar, .prog')) window.__o.push((el.className || el.tagName) + ' ' + r.type + ' ' + (r.attributeName || '')); } }).observe(document.querySelector('.offline'), { subtree: true, childList: true, attributes: true, characterData: true });`);
+        await t.sleep(1500);
+        const other = (await t.lib()).download ? await t.js('return window.__o;') : [];
+        t.check('Nothing but the progress changes', !other.length, [...new Set(other)].join(', '));
+        t.check('It finishes', await t.waitFor('/German Essentials is installed/.test(document.querySelector(".offline")?.innerText || "")', 40000), await text());
+        t.check('The English library\'s file is gone, and only the German one is there', libFiles(dir).filter((f) => /zim/.test(f)).join() === 'wikipedia_de_top_maxi_2026-12.zim' && old !== 'x', libFiles(dir).join());
+        await press('Remove…'); await press('Remove');
+        await t.sleep(500);
+        t.check('Remove… closes the window, and the library is gone', !(await t.js('return E2KLibrary.isOpen();')) && !(await t.lib()).current && !libFiles(dir).some((f) => /\.zim$/.test(f)));
+      } finally { kiwix.close(); }
+    },
+  },
+  {
+    name: 'setup-guide', group: 'Offline library', title: 'Guide me step by step…: the walkthrough for someone who has a library already',
+    route: 'home', needs: 'fixture', env: { E2K_LIBRARY_CATALOG: 'http://127.0.0.1:18775/catalog' },
+    setup: (ctx) => { const l = ctx.fixtureIn(path.join(ctx.profile, 'Library')); l.current = { ...l.current, pack: 'top_maxi', file: l.current.file }; return { library: l }; },
+    async run(t) {
+      const libs = germanCatalog(t.profile);
+      const kiwix = await standIn(18775, libs, 1.5e6);
+      const press = async (q) => { await t.js(`${label(q)}.click();`); await t.sleep(300); };
+      const page = () => t.js('return document.querySelector(".wz .pg")?.innerText.replace(/\\s+/g, " ") || "";');
+      try {
+        await openLibrary(t);
+        await press('Guide me step by step…');
+        t.check('It takes the window\'s place, and says what happens to the library there', await t.js('return !document.querySelector(".offline");') && /You have English Essentials\. A new library replaces it/.test(await page()), await page());
+        await t.shot('1-guide');
+        await t.js('const s = document.querySelector("#wz-lang"); s.value = "de"; s.dispatchEvent(new Event("change"));');
+        await catalogIn(t, 'de:top_maxi');
+        await press('Next ›'); await press('Next ›');
+        t.check('The Folder step names both libraries; the folder stays', /German Essentials, with images/.test(await page()) && /Replaces English Essentials/.test(await page()) && !(await t.js(`return !!${label('Change…')};`)), await page());
+        await t.shot('3-guide');
+        await press('Download');
+        t.check('It asks before replacing it', /will be removed once/.test(await t.js('return document.querySelector(".dialog:not(.wz) .db")?.innerText || "";')));
+        await press('Cancel');
+        t.check('Cancel there: nothing happens, still on the step', !(await t.lib()).download && /Where should it go/.test(await page()));
+        await press('Download'); await press('Switch to German Essentials');
+        await whenPartway(t); await t.sleep(500);
+        t.check('While it downloads: the old library stays available', /English Essentials stays available until this finishes/.test(await page()), await page());
+        await t.shot('4-guide');
+        t.check('Ready, with the new library', await t.waitFor('/library is ready/.test(document.querySelector(".wz h2").textContent)', 40000) && /German Essentials is on this computer/.test(await page()), await page());
+        await press('Finish');
+        t.check('One library is left', libFiles(path.join(t.profile, 'Library')).filter((f) => /\.zim$/.test(f)).join() === 'wikipedia_de_top_maxi_2026-12.zim');
+      } finally { kiwix.close(); }
+    },
+  },
+  {
+    name: 'library-german', group: 'Offline library', title: 'Offline with a German library: search, articles, random, Home, and what it says about articles in other languages',
+    route: 'home', setup: (ctx) => ({ library: germanIn(path.join(ctx.profile, 'Library')), settings: { offlineMode: true } }),
+    async run(t) {
+      const h1 = () => t.js('return [...document.querySelectorAll(".page h1")].at(-1)?.textContent || "";');
+      t.check('Offline mode stays on', await t.js('return window.e2k.net.offline();'));
+      t.check('Home\'s discovery comes from it', await t.waitFor('/Mond|Loch|Österreich|Berlin|Katze/.test(document.querySelector(".home .disc")?.innerText || "")', 15000), await t.js('return document.querySelector(".home .disc")?.innerText || "";'));
+      await t.shot('home');
+      await t.js('document.querySelector(".home .disc .more").click();');
+      t.check('…and opens', await t.waitFor('document.querySelector(".content.article .text")?.lang === "de"', 10000), await t.js('return E2K.route ? location.hash : "";'));
+      // (Wikipedia's language is English here: the library's own language is used all the same.)
+      for (const [q, want] of [['schwarzes loch', 'Schwarzes Loch'], ['österreich', 'Österreich'], ['erdmond', 'Mond']]) {
+        const r = await t.js(`return (await Wiki.searchTitles(${JSON.stringify(q)})).pages.map((p) => p.ref);`);
+        t.check(`Search: "${q}" finds ${want}`, r[0] === `de:${want}`, r.join());
+      }
+      await t.js('E2K.go("search/schwarzes");');
+      t.check('The results page', await t.waitFor('/Schwarzes Loch/.test(document.querySelector(".results .res")?.innerText || "")', 8000));
+      await t.js('document.querySelector(".results .res").click();');
+      t.check('A result opens, marked Deutsch', await t.waitFor('document.querySelector(".band.article .lgtag")?.textContent === "Deutsch" && document.querySelector(".content.article .text p")', 10000), await h1());
+      const pic = await t.waitFor('[...document.querySelectorAll(".content.article img, .media img")].some((i) => /^e2k-zim:/.test(i.src) && i.naturalWidth)', 6000);
+      t.check('…with its picture, from the library', pic);
+      await t.shot('article');
+      const ran = await t.js('return (await Wiki.random()).ref;');
+      t.check('Random is one of its articles', /^de:/.test(ran), ran);
+      await t.js('E2K.openArticle("Berlin");');
+      t.check('The English "Berlin" isn\'t mistaken for the German one', await t.waitFor('/isn’t in the offline library/.test(document.querySelector(".errbox")?.innerText || "")', 8000));
+      t.check('…and it says why', /This article is in English, and the library is in German/.test(await t.js('return document.querySelector(".errbox").innerText;')), await t.js('return document.querySelector(".errbox").innerText;'));
+      await t.shot('not-in-library');
+      await t.js('E2K.command("language");');
+      const note = await t.js('return document.querySelector("#lg-note")?.textContent || "";');
+      t.check('The language menu says Offline mode is in German', /offline library, in German/.test(note), note);
+    },
+  },
+  {
+    name: 'library-file-language', group: 'Offline library', title: 'A German file of the user\'s own is recognized; one in another language is refused, with the languages it can be',
+    route: 'home',
+    async run(t) {
+      const mine = path.join(t.profile, 'Mine'), l = germanIn(mine), odd = path.join(mine, 'wikipedia_nl_top_maxi_2026-12.zim');
+      makeZim(odd, { ...GERMAN, lang: 'nld', name: 'wikipedia_nl_top' });
+      await openLibrary(t);
+      process.env.E2K_TEST_OPEN_FILE = odd;
+      await t.js(`${label('Use my file…')}.click();`);
+      t.check('A Dutch library is refused', await t.waitFor('/It reads Wikipedia in English, Spanish, French, German, Italian, and Portuguese/.test(document.querySelector(".wz .why")?.textContent || "")', 4000), await t.js('return document.querySelector(".wz .why")?.textContent || "";'));
+      await t.shot('refused');
+      process.env.E2K_TEST_OPEN_FILE = path.join(mine, l.current.file);
+      await t.js(`${label('Use my file…')}.click();`);
+      t.check('A German one is used', await t.waitFor('/library is ready/.test(document.querySelector(".wz h2").textContent)', 6000));
+      const s = await t.lib();
+      t.check('…as German Essentials, the user\'s own', s.current?.label === 'German Essentials' && s.current.own && s.open.lang === 'de', JSON.stringify(s.current));
+    },
+  },
+  {
+    name: 'library-looks', group: 'Offline library', title: 'Both windows in all seven themes: nothing cut off, even buttons, readable (axe), and at the smallest window size',
+    route: 'home', needs: 'fixture', env: { E2K_LIBRARY_CATALOG: 'http://127.0.0.1:18776/catalog' },
+    setup: (ctx) => { const l = ctx.fixtureIn(path.join(ctx.profile, 'Library')); l.current = { ...l.current, pack: 'top_maxi' }; return { library: l }; },
+    async run(t) {
+      const kiwix = await standIn(18776, germanCatalog(t.profile, 1));
+      const measure = () => t.js(`const b = document.querySelector('.offline, .wz'), r = b.getBoundingClientRect(), pg = b.querySelector('.ob, .pg');
+        const f = b.querySelector('.main .df')?.getBoundingClientRect(), g = [...b.querySelectorAll('.main .df .go')].map((x) => x.getBoundingClientRect());
+        return { out: r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth, over: pg.scrollHeight - pg.clientHeight, wide: pg.scrollWidth - pg.clientWidth,
+          row: f ? [g[0].top - f.top - 1, f.bottom - g[0].bottom, ...g.slice(1).map((x, i) => x.left - g[i].right)].map(Math.round) : null };`);
+      const themes = await t.js('return E2KThemes.list.map((x) => x.id || x[0] || x);'), bad = [], axe = [];
+      const look = async (name, i) => {
+        await t.sleep(250);
+        const m = await measure();
+        if (m.out || m.over > 0 || m.wide > 0 || (m.row && (Math.abs(m.row[0] - m.row[1]) > 1 || m.row.slice(2).some((x) => x !== 8)))) bad.push(`${name}: ${JSON.stringify(m)}`);
+        axe.push(...(await t.axe()).map((x) => `${name}: ${x}`));
+        await t.shot(name);
+      };
+      try {
+        t.check('There are seven themes', themes.length === 7, themes.join());
+        for (const [i, th] of themes.entries()) {
+          await t.js(`localStorage.setItem('e2k.theme', JSON.stringify(${JSON.stringify(th)})); E2K.applyPrefs();`);
+          await openLibrary(t);
+          await look(`${th}-window`);
+          await t.js(`${label('Guide me step by step…')}.click();`);
+          for (let n = 0; n < i % 3; n++) { await t.sleep(400); if (n === 1) await t.js('document.querySelector(".wz input[value=all]").click();'); await t.js(`${label('Next ›')}.click();`); }
+          await look(`${th}-guide`);
+          await t.js(`${label('Cancel')}.click();`);
+        }
+        t.win.setContentSize(980, 640);
+        await openLibrary(t);
+        await t.js(`${label('▸More options')}.click();`);
+        await t.sleep(300);
+        const m = await measure();
+        t.check('At the smallest window size, with More options open, it stays inside the window', !m.out && m.wide <= 0, JSON.stringify(m));
+        await t.shot('smallest');
+      } finally { kiwix.close(); }
+      t.check('Nothing is cut off, and the walkthrough\'s buttons are even, in every theme', !bad.length, bad.join(' / '));
+      t.check('No serious accessibility problems in any theme', !axe.length, [...new Set(axe)].slice(0, 6).join(' / '));
     },
   },
 
@@ -2144,7 +2466,7 @@ module.exports = [
       await t.shot('home-missing');
       await openLibrary(t);
       const text = await t.js('return document.querySelector(".offline").innerText;');
-      t.check('The window says it can\'t be found, with Forget…', /can’t be found/.test(text) && /NOT FOUND/.test(text) && /Forget…/.test(text));
+      t.check('The window says it can\'t be found, with Forget…', /can’t be found/.test(text) && /Forget…/.test(text));
       await t.shot('window-missing');
       await t.js(`${label('Forget…')}.click();`);
       await t.sleep(400);
@@ -2152,6 +2474,7 @@ module.exports = [
       await t.sleep(800);
       const s = await t.lib();
       t.check('Forget leaves no library', !s.current && !s.missing);
+      t.check('…and the walkthrough opens, to download another', await t.waitFor('document.querySelector(".wz")', 4000));
       t.check('…and the app goes back online', !(await t.js('return window.e2k.net.offline();')), await t.net());
     },
   },
@@ -2213,15 +2536,18 @@ module.exports = [
       const file = libFiles(mine).find((f) => f.endsWith('.zim'));
       process.env.E2K_TEST_OPEN_FILE = path.join(mine, file);  // read by library.js in this process
       await openLibrary(t);
-      t.check('No library yet, with Open library file…', !!(await t.js(`return !!${label('Open library file…')};`)));
-      await t.js(`${label('Open library file…')}.click();`);
+      t.check('No library yet: the walkthrough, with Use my file…', !!(await t.js(`return !!${label('Use my file…')};`)));
+      await t.js(`${label('Use my file…')}.click();`);
       t.check('It\'s installed', await t.waitFor('(async () => !!(await window.e2k.library.state()).open)()', 8000));
       const s = await t.lib();
       t.check('It\'s marked as your own file', !!(s.current && s.current.own));
       t.check('It\'s used where it is (the folder is yours; nothing copied)', path.resolve(s.dir) === path.resolve(mine) && !libFiles(before.dir).some((f) => f.endsWith('.zim')), s.dir);
       t.check('Its article is found', !!(await t.js('return await window.e2k.library.find("Ray Charles");')));
+      t.check('The walkthrough says it\'s ready', await t.waitFor('/library is ready/.test(document.querySelector(".wz h2")?.textContent || "")', 4000));
+      await t.js(`${label('Finish')}.click();`);
+      await openLibrary(t);
       const text = await t.js('return document.querySelector(".offline").innerText;');
-      t.check('The window shows YOUR FILE and Stop using…', /YOUR FILE/.test(text) && /Stop using…/.test(text) && !/Remove…/.test(text));
+      t.check('The window says it\'s your own file, with Stop using…', /your own file/.test(text) && /Stop using…/.test(text) && !/Remove…/.test(text));
       t.check('The folder is labeled Library folder', /Library folder/.test(text));
       await t.shot('your-file');
       await t.js(`${label('Stop using…')}.click();`);
@@ -2229,6 +2555,7 @@ module.exports = [
       await t.js(`${label('Stop using')}.click();`);
       await t.sleep(800);
       const after = await t.lib();
+      t.check('The window closes', !(await t.js('return E2KLibrary.isOpen();')));
       t.check('Stop using leaves no library', !after.current && !after.open);
       t.check('…and your file is still there', fs.existsSync(path.join(mine, file)));
       t.check('…and downloads go back to the app\'s folder', path.resolve(after.dir) === path.resolve(before.dir), after.dir);
@@ -2243,7 +2570,7 @@ module.exports = [
       const old = path.join(before.dir, before.current.file);
       process.env.E2K_TEST_OPEN_FILE = path.join(mine, before.current.file);
       await openLibrary(t);
-      await t.js(`${label('Change library…')}.click();`);
+      await t.js(`${label('▸More options')}.click();`);
       await t.sleep(300);
       await t.js(`${label('Open library file…')}.click();`);
       t.check('It asks first', await t.waitFor(`!!${label('Use my file')}`, 4000), await t.js('return document.querySelector(".dialog:not(.offline) h2")?.textContent || "";'));
@@ -2263,14 +2590,14 @@ module.exports = [
       fs.writeFileSync(bad, 'Not a library.');
       process.env.E2K_TEST_OPEN_FILE = bad;
       await openLibrary(t);
-      await t.js(`${label('Open library file…')}.click();`);
-      t.check('It says why', await t.waitFor('/can’t be opened as a library/.test(document.querySelector(".offline .oerr")?.textContent || "")', 4000));
+      await t.js(`${label('Use my file…')}.click();`);
+      t.check('It says why', await t.waitFor('/can’t be opened as a library/.test(document.querySelector(".wz .why")?.textContent || "")', 4000));
       t.check('Nothing changes', !(await t.lib()).current);
       await t.shot('refused');
     },
   },
   {
-    name: 'other-library', group: 'Offline library', title: 'A Wikipedia library that isn\'t one of the four gets its own row',
+    name: 'other-library', group: 'Offline library', title: 'A Wikipedia library that isn\'t one of the app\'s own choices is named from its file',
     // Without E2K_LIBRARY_TEST the Ray Charles library isn't one of the packs.
     route: 'home', needs: 'fixture',
     setup: (ctx) => { ctx.fixtureIn(path.join(ctx.profile, 'My Kiwix files')); return {}; },
@@ -2278,13 +2605,15 @@ module.exports = [
       const mine = path.join(t.profile, 'My Kiwix files');
       process.env.E2K_TEST_OPEN_FILE = path.join(mine, libFiles(mine).find((f) => f.endsWith('.zim')));
       await openLibrary(t);
-      await t.js(`${label('Open library file…')}.click();`);
+      await t.js(`${label('Use my file…')}.click();`);
       t.check('It\'s installed', await t.waitFor('(async () => !!(await window.e2k.library.state()).open)()', 8000));
       const s = await t.lib();
       t.check('It\'s named from the file', s.current && s.current.pack === 'other' && s.current.label === 'Wikipedia: Ray Charles', JSON.stringify(s.current));
       await t.sleep(500);
+      await t.js(`${label('Finish')}.click();`);
+      await openLibrary(t);
       const text = await t.js('return document.querySelector(".offline").innerText;');
-      t.check('The window shows its row, installed', /Wikipedia: Ray Charles is installed/.test(text) && /INSTALLED/.test(text) && /Change library…/.test(text), text.slice(0, 300));
+      t.check('The window shows it installed', /Wikipedia: Ray Charles is installed/.test(text), text.slice(0, 300));
       await t.shot('other-library');
     },
   },
@@ -2374,7 +2703,8 @@ module.exports = [
       const s = await t.lib();
       t.check('It falls back to the computer’s app-data folder', s.portableFallback === true);
       await openLibrary(t);
-      t.check('The Offline Library window says so', await t.js('return !document.querySelectorAll(".offline .wherenote")[1].hidden && /can’t save to/.test(document.querySelector(".offline").innerText);'));
+      await catalogIn(t);
+      t.check('The walkthrough says so, on its Folder step', await t.js('document.querySelector(".wz .go.primary").click(); await new Promise((r) => setTimeout(r, 200)); const next = document.querySelector(".wz .go.primary"); if (next.disabled) return false; next.click(); await new Promise((r) => setTimeout(r, 200)); return /can’t save to its own folder/.test(document.querySelector(".wz").innerText);'));
       await t.shot('portable-fallback');
     },
   },
@@ -2936,7 +3266,7 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
         await t.shot('shortcuts');
       } else t.skip('Shortcuts dialog', 'couldn’t open it from the test (macOS shortcuts come from the menu bar)');
       await openLibrary(t);
-      const where = await t.js('return document.querySelector(".offline .where code").textContent;');
+      const where = await t.js('document.querySelectorAll(".wz .go.primary")[0].click(); await new Promise((r) => setTimeout(r, 200)); document.querySelector(".wz .go.primary").click(); await new Promise((r) => setTimeout(r, 200)); return document.querySelector(".wz .fr code").textContent;');
       t.check('The library folder starts with ~', where.startsWith('~/'), where);
     },
   },
@@ -4022,7 +4352,7 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
       t.check('Alt with another key (Alt+Left for Back) doesn’t go into the menu bar', (await t.focused()).where !== 'menubar');
       // A command from the keyboard: Tools › Offline Library… opens its window, which keeps focus inside.
       await t.key('Alt'); await rightTo(6); await t.key('Enter'); await t.key('Enter');
-      t.check('Enter on Tools › Offline Library… opens it', await t.waitFor('document.querySelector(".overlay .offline")', 6000));
+      t.check('Enter on Tools › Offline Library… opens it', await t.waitFor('document.querySelector(".overlay .wz")', 6000));
       await t.sleep(1000);
       f = await t.focused();
       t.check('Focus is in the window', f.where === 'window', JSON.stringify(f));
@@ -4066,7 +4396,7 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
       t.check(`${mac ? 'File › Home' : 'Ctrl+H'} goes Home, with focus on its heading (Encyclopedia 2000)`, home,
         await t.js('return (document.activeElement?.tagName || "") + " " + (document.activeElement?.textContent || "").trim().slice(0, 40);'));
       await t.command('Offline Library…', 'L', { ctrlKey: true, shiftKey: true });
-      t.check(`${mac ? 'Offline Library…' : 'Ctrl+Shift+L'} opens the Offline Library`, await t.waitFor('document.querySelector(".overlay .offline")', 6000));
+      t.check(`${mac ? 'Offline Library…' : 'Ctrl+Shift+L'} opens the Offline Library`, await t.waitFor('document.querySelector(".overlay .wz")', 6000));
       t.check('…with focus in it', await t.waitFor('document.querySelector(".overlay").contains(document.activeElement)', 3000));
       await t.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));`);
       await t.sleep(400);
@@ -4121,7 +4451,7 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
       await t.shot('connection-contrast');
       await t.key('Escape');
       await openLibrary(t);
-      bg = await solid('.overlay .offline');
+      bg = await solid('.overlay .wz');
       t.check('…and so does the Offline Library', bg.ok, bg.c);
       await t.shot('library-contrast');
       await t.contrast(false);
@@ -4169,23 +4499,23 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
     },
   },
   {
-    name: 'download-quiet', group: 'Accessibility', title: 'Packs are named groups; Download moves focus to Pause; during a download only the progress changes, focus stays put, the bar moves in whole percents',
+    name: 'download-quiet', group: 'Accessibility', title: 'The walkthrough from the keyboard: each step\'s heading takes focus; during a download only the progress changes, focus stays put, the bar moves in whole percents',
     route: 'home', env: { E2K_LIBRARY_TEST: KNOTS },
     async run(t) {
       await openLibrary(t);
-      await t.waitFor('document.querySelectorAll(".offline .pack .size").length >= 5', 20000);
+      await catalogIn(t);
       // A real download, paused partway; then progress updates like the app's own, sent to the window (the test
       // library downloads in a few seconds, in only three or four steps).
-      // Each pack is a group named after it, so a screen reader says which pack a button is in.
-      const groups = await t.js(`return [...document.querySelectorAll('.offline .pack')].map((p) => [p.getAttribute('role'), p.getAttribute('aria-label')]);`);
-      t.check('Each pack is a group named after it', groups.length >= 5 && groups.every(([r, n]) => r === 'group' && n), JSON.stringify(groups.slice(0, 3)));
-      // Space on the test pack's Download button (Enter does the same, but its keypress can't be sent this way): focus moves to its Pause button, not the first button in the window.
-      const inTest = (b) => `[...document.querySelectorAll('.offline .pack')].find((p) => p.dataset.pack === 'test')?.querySelector('.acts button:not(:disabled)')?.textContent.trim() === ${JSON.stringify(b)}`;
-      await t.js(`[...document.querySelectorAll('.offline .pack')].find((p) => p.dataset.pack === 'test').querySelector('.acts button.primary').focus();`);
-      await t.key('Space');
-      await t.waitFor(inTest('Pause'), 8000);
-      const f = await t.js('const e = document.activeElement; return { text: e.textContent.trim(), pack: e.closest(".pack")?.dataset.pack };');
-      t.check('Download from the keyboard: focus goes to that pack’s Pause button', f.text === 'Pause' && f.pack === 'test', JSON.stringify(f));
+      const at = () => t.js('const e = document.activeElement; return { text: e.textContent.trim(), tag: e.tagName, step: document.querySelector(".wz [aria-current]")?.textContent.trim() };');
+      const steps = [await at()];
+      // Space on the next button (Enter does the same, but its keypress can't be sent this way), after choosing the test library.
+      const next = async () => { await t.js('document.querySelector(".wz .go.primary").focus();'); await t.key('Space'); await t.sleep(250); steps.push(await at()); };
+      await next();
+      await t.js('document.querySelector(".wz input[value=test]").click();');
+      await next();
+      t.check('Each step\'s heading takes focus, and the list marks the step', steps.every((x) => x.tag === 'H2') && steps.map((x) => x.step.replace(/^\d/, '')).join() === 'Language,Articles,Folder', JSON.stringify(steps));
+      await next();
+      t.check('Download goes to the last step', await t.waitFor(`${label('Pause')} && /^Downloading/.test(document.querySelector('.wz h2').textContent) && document.activeElement === document.querySelector('.wz h2')`, 8000));
       if (!(await whenPartway(t))) return t.skip('Download partway', 'the download finished too quickly to pause (fast connection)');
       const paused = await t.js('return await window.e2k.library.pause();');
       const d = paused.download;
@@ -4199,11 +4529,11 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
         t.win.webContents.send('library:update', { ...paused, packs, free: less(paused.free), download: { ...d, status, received, speed: 1e6 + sent * 1000, eta: 30 - sent } });
       };
       send();
-      if (!(await t.waitFor(`${label('Pause')} && document.querySelector('.offline .prog span')`, 3000))) {
-        return t.check('The download shows Pause and its progress', false, await t.js('return document.querySelector(".offline .packs").innerText.slice(0, 300);'));
+      if (!(await t.waitFor(`${label('Pause')} && document.querySelector('.wz .prog span')`, 3000))) {
+        return t.check('The download shows Pause and its progress', false, await t.js('return document.querySelector(".wz").innerText.slice(0, 300);'));
       }
       // Focus on Pause, then watch the window as the progress goes on.
-      await t.js(`const ov = document.querySelector('.offline').closest('.overlay'); ${label('Pause')}.focus();
+      await t.js(`const ov = document.querySelector('.wz').closest('.overlay'); ${label('Pause')}.focus();
         window.__q = { pause: ${label('Pause')}, bar: ov.querySelector('.bar[role="progressbar"]'), text: ov.querySelector('.prog span').textContent, other: [], values: [] };
         new MutationObserver((rs) => { for (const r of rs) {
           const el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
@@ -4212,7 +4542,7 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
         } }).observe(ov, { subtree: true, childList: true, attributes: true, characterData: true });`);
       for (let i = 0; i < 20; i++) { send(); await t.sleep(60); }
       await t.sleep(200);
-      const q = await t.js(`const q = window.__q, ov = document.querySelector('.offline').closest('.overlay');
+      const q = await t.js(`const q = window.__q, ov = document.querySelector('.wz').closest('.overlay');
         return { samePause: q.pause.isConnected && document.activeElement === q.pause, sameBar: q.bar.isConnected,
           moved: ov.querySelector('.prog span').textContent !== q.text, other: q.other.slice(0, 5), values: q.values };`);
       t.check('Nothing in the window but the progress changed', q.other.length === 0, q.other.join(', '));
@@ -4220,9 +4550,9 @@ ${st('install ok installed', '0.6.2~beta')}`) === '0.6.2-beta'
       t.check('The progress bar is the same one, and its line moved on', q.sameBar && q.moved, JSON.stringify(q));
       const nums = q.values.map(Number);
       t.check('The bar’s value changed in whole percents only, each one once', nums.length > 0 && nums.length < 20 && nums.every((n, i) => Number.isInteger(n) && (i === 0 || n > nums[i - 1])), q.values.join(', '));
-      // Pausing is a real change: the window is redrawn with Resume.
+      // Pausing is a real change: the same button becomes Resume.
       send('paused');
-      t.check('Paused, it shows Resume, and focus moves to it', await t.waitFor(`${label('Resume')} && document.activeElement === ${label('Resume')}`, 3000),
+      t.check('Paused, it shows Resume, still with focus', await t.waitFor(`${label('Resume')} && document.activeElement === ${label('Resume')}`, 3000),
         await t.js('return document.activeElement.textContent.trim();'));
       await t.js('await window.e2k.library.cancel();');
     },

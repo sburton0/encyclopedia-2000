@@ -93,6 +93,7 @@
     reload: { get: () => reload },
     TOOLS: { get: () => TOOLS },
     hasLib: { get: () => hasLib, set: (v) => { hasLib = v; } },
+    libLang: { get: () => libLang, set: (v) => { if (v !== libLang) { libLang = v; feedCache = null; } } },
     hasDownloads: { get: () => hasDownloads, set: (v) => { hasDownloads = v; } },
     libMissing: { get: () => libMissing, set: (v) => { libMissing = v; } },
     focusScreen: { get: () => focusScreen },
@@ -236,7 +237,7 @@
   // The connection light: Online (green), Online with the library first (blue), Offline mode (grey), or no connection
   // (amber, reading from the library; red without one). It opens the connection menu (below).
   const isOffline = () => window.e2k.net.offline();
-  let hasLib = false;
+  let hasLib = false, libLang = 'en';   // a library is open, and its language
   // Downloaded articles (Download for Offline): with some, Offline mode has something to read even without a library.
   let hasDownloads = false;
   let libMissing = null;   // the installed library can't be found: { label, where }
@@ -1041,7 +1042,7 @@
       relatedInLibrary(q).then((titles) => {
         if (!titles.length || !live(token)) return;
         related.append(h('b', {}, 'In your library:'), ' ', ...titles.flatMap((t, i) => [i ? ' · ' : null,
-          h('a', { href: '#', 'data-title': t }, t)]).filter(Boolean));
+          h('a', { href: '#', 'data-title': t }, E2KLang.show(t))]).filter(Boolean));
         related.hidden = false;
       });
     } else if (!pages.length) {

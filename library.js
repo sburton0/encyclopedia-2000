@@ -15,25 +15,26 @@ const crypto = require('crypto');
 const { Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const Zim = require('./zim-reader');
+const Lang = require('./src/lang.js');
 
 // (Its e2k-zim: address is registered in main.js, with downloads.js's e2k-saved: — Electron allows only one call.)
 
 const CATALOG = process.env.E2K_LIBRARY_CATALOG || 'https://opds.library.kiwix.org/catalog/v2/entries';   // (another address: tests)
 const UA = `Encyclopedia 2000/${app.getVersion()} (+https://encyclopedia2000.com)`;
-// The packs offered, smallest content last within each size; `covers` lists packs whose articles it includes.
-const PACKS = [
-  { id: 'top_maxi', name: 'wikipedia_en_top', flavour: 'maxi', label: 'Essentials', recommended: true,
-    desc: 'The best 220,000 articles, with images.', covers: ['top_nopic'] },
-  { id: 'top_nopic', name: 'wikipedia_en_top', flavour: 'nopic', label: 'Essentials, text only', desc: 'The same 220,000 articles, without images.', covers: [] },
-  { id: 'all_nopic', name: 'wikipedia_en_all', flavour: 'nopic', label: 'Everything, text only', desc: 'All 7 million articles, without images.', covers: ['top_nopic'] },
-  { id: 'all_maxi', name: 'wikipedia_en_all', flavour: 'maxi', label: 'Everything', desc: 'All 7 million articles, with images.',
-    covers: ['top_maxi', 'top_nopic', 'all_nopic'] },
-];
+// The packs offered: for each language, Kiwix's "top" articles (Essentials) or all of them (Everything), with pictures or
+// without. The English ones keep the ids they had before 0.7 ("top_maxi"); the others have their language in front
+// ("de:top_maxi"), like articles do.
+const ISO = { en: 'eng', es: 'spa', fr: 'fra', de: 'deu', it: 'ita', pt: 'por' };
+const PACKS = Lang.codes.flatMap((lang) => [['top', 'maxi'], ['top', 'nopic'], ['all', 'nopic'], ['all', 'maxi']].map(([kind, flavour]) => ({
+  id: Lang.ref(lang, `${kind}_${flavour}`), lang, kind, pics: flavour === 'maxi', name: `wikipedia_${lang}_${kind}`, flavour,
+  label: `${Lang.english(lang)} ${kind === 'top' ? 'Essentials' : 'Everything'}${flavour === 'nopic' ? ', text only' : ''}` })));
 // E2K_LIBRARY_TEST=1 adds the tiny Ray Charles library (3 MB); E2K_LIBRARY_TEST=<catalog name> adds another, such as
-// wikipedia_en_knots (18 MB).
+// wikipedia_en_knots (18 MB). Its language is the one in its name.
 const testName = () => (process.env.E2K_LIBRARY_TEST === '1' ? 'wikipedia_en_ray-charles' : process.env.E2K_LIBRARY_TEST);
-const packs = () => (process.env.E2K_LIBRARY_TEST ? [...PACKS, { id: 'test', name: testName(), flavour: 'maxi', label: `Test: ${testName()}`,
-  desc: 'A small library for testing downloads.', covers: [] }] : PACKS);
+const nameLang = (name) => { const m = /^wikipedia_([a-z]{2})_/.exec(name || ''); return m && ISO[m[1]] ? m[1] : ''; };
+const packs = () => (process.env.E2K_LIBRARY_TEST ? [...PACKS, { id: 'test', lang: nameLang(testName()) || 'en', kind: 'test', pics: true,
+  name: testName(), flavour: 'maxi', label: `Test: ${testName()}` }] : PACKS);
+const packOf = (id) => packs().find((p) => p.id === id);
 const DAY = 24 * 3600 * 1000, MONTH = 30 * DAY;
 
 // ---------- state ----------
@@ -42,10 +43,11 @@ let override = '';         // E2K_ZIM, if set
 let move = null;           // the library being copied to a folder on another drive (see chooseDir)
 let missing = false;       // the installed library can't be read (on a drive that was disconnected, or moved or deleted)
 let watch = null;          // while it's missing, checks every few seconds whether it's back
-let state = { dir: '', current: null, download: null, catalog: null, checked: 0 };
+let state = { dir: '', current: null, download: null, catalog: null, checked: 0, checkedBy: null };
 // state.current:  { pack, file, date, size, own, label }   the installed library; own: a file the user opened
-//                 themselves (never deleted without asking); pack 'other' (with its own label) for a Wikipedia
-//                 library that isn't one of the packs
+//                 themselves (never deleted without asking); pack 'other' (with its own label and lang) for a
+//                 Wikipedia library that isn't one of the packs
+// state.checkedBy: { en: time, … }   when each language's packs were last asked for in Kiwix's catalog
 // state.appDir:   while the user's own file is in use, the folder downloads went to before (used again after it)
 // state.download: { pack, file, url, date, size, pieces, done, status }   status: downloading | paused | error
 // state.moving:   the unfinished copy of a move, deleted at the next start if the app closed mid-move
@@ -63,7 +65,11 @@ const storeDir = (dir) => {
 };
 // The catalog is saved too, so it's asked for at most once a day across restarts (as Kiwix asked), not once per launch.
 function save() { try { fs.writeFileSync(stateFile(), JSON.stringify(state, null, 2)); } catch {} }
-function load() { try { state = { ...state, ...JSON.parse(fs.readFileSync(stateFile(), 'utf8')) }; } catch {} }
+function load() {
+  try { state = { ...state, ...JSON.parse(fs.readFileSync(stateFile(), 'utf8')) }; } catch {}
+  // (Before 0.7 there were only the English packs.)
+  if (!state.checkedBy) state.checkedBy = state.checked ? { en: state.checked } : {};
+}
 
 function openFile(file) {
   dailies.clear(); featuredHere = null;
@@ -105,27 +111,33 @@ function broadcast(extra) {
 
 // ---------- the user's own library files ----------
 // What a library file holds, from its own details (and its name, as Kiwix names them:
-// wikipedia_en_all_maxi_2025-10.zim): whether it's the English Wikipedia, which pack it is (or 'other'), a name to
-// show, its edition, and its size. null if it can't be opened as a library at all.
+// wikipedia_en_all_maxi_2025-10.zim): whether it's a Wikipedia in one of the app's languages, and which, which pack it
+// is (or 'other'), a name to show, its edition, and its size. null if it can't be opened as a library at all.
 function identify(file) {
   let z;
   try { z = new Zim(file); } catch { return null; }
   try {
     const base = path.basename(file), m = /^(.+?)_(maxi|nopic|mini)_(\d{4}-\d{2})\.zim$/.exec(base) || [];
     const name = z.meta('Name') || m[1] || '', flavour = z.meta('Flavour') || m[2] || '';
-    const langs = (z.meta('Language') || '').split(','), title = z.meta('Title');
-    const wiki = (/^wikipedia_en_/.test(name) || z.meta('Creator') === 'Wikipedia') && (!langs[0] || langs.includes('eng'));
+    const langs = (z.meta('Language') || '').split(',').map((l) => l.trim()).filter(Boolean), title = z.meta('Title');
+    const said = Lang.codes.find((c) => langs.includes(ISO[c]) || langs.includes(c)) || '', named = nameLang(name);
+    const lang = langs.length ? (named && (langs.includes(ISO[named]) || langs.includes(named)) ? named : said) : named;
+    const wiki = !!lang && (/^wikipedia_/.test(name) || z.meta('Creator') === 'Wikipedia');
     const pack = packs().find((p) => p.name === name && p.flavour === flavour);
-    const label = `${!title || /^wikipedia$/i.test(title) ? 'Wikipedia' : `Wikipedia: ${title}`}${flavour === 'nopic' ? ' (text only)' : flavour === 'mini' ? ' (mini)' : ''}`;
-    return { wiki, pack: pack ? pack.id : 'other', label: pack ? pack.label : label, file: base,
+    const own = lang && lang !== 'en' ? `${Lang.english(lang)} Wikipedia` : 'Wikipedia';
+    const label = `${!title || /^wikip[eé]dia$/i.test(title) ? own : `${own}: ${title}`}${flavour === 'nopic' ? ' (text only)' : flavour === 'mini' ? ' (mini)' : ''}`;
+    return { wiki, lang, pack: pack ? pack.id : 'other', label: pack ? pack.label : label, file: base,
       date: (z.meta('Date') || (m[3] ? m[3] + '-01' : '')).slice(0, 10), size: fs.statSync(file).size };
   } catch { return null; } finally { try { z.close(); } catch {} }
 }
-const labelOf = (c) => (c ? c.label || (packs().find((p) => p.id === c.pack) || {}).label || c.file : '');
+const labelOf = (c) => (c ? c.label || (packOf(c.pack) || {}).label || c.file : '');
+const langOf = (c) => (c ? c.lang || (packOf(c.pack) || {}).lang || 'en' : 'en');
+// The open library's language: the installed one's, or (E2K_ZIM) the file's own.
+const openLang = () => (override ? Lang.codes.find((c) => (lib.meta('Language') || '').includes(ISO[c])) || 'en' : langOf(state.current));
 // Why a file can't be used, or '' if it can.
 function unusable(file, id) {
   if (!id) return `${path.basename(file)} can’t be opened as a library. It may be damaged, or not a library file.`;
-  if (!id.wiki) return `${path.basename(file)} isn’t an English Wikipedia library. Encyclopedia 2000 can only read English Wikipedia for now.`;
+  if (!id.wiki) return `${path.basename(file)} isn’t a library Encyclopedia 2000 can use. It reads Wikipedia in ${Lang.codes.slice(0, -1).map(Lang.english).join(', ')}, and ${Lang.english(Lang.codes.at(-1))}.`;
   return '';
 }
 // Uses a library file where it is (nothing is copied). A library the app downloaded is deleted (the window asks
@@ -141,7 +153,7 @@ function useFile(file) {
   if (missing) found();
   if (!old || !old.own) state.appDir = state.dir;
   state.dir = storeDir(path.dirname(file));
-  state.current = { pack: id.pack, file: id.file, date: id.date, size: id.size, own: true, ...(id.pack === 'other' ? { label: id.label } : {}) };
+  state.current = { pack: id.pack, file: id.file, date: id.date, size: id.size, own: true, ...(id.pack === 'other' ? { label: id.label, lang: id.lang } : {}) };
   if (old && !old.own && oldFile) { try { fs.unlinkSync(oldFile); } catch {} }
   save(); broadcast();
   return publicState();
@@ -161,14 +173,15 @@ async function pickFile(win) {
   }
   return useFile(file);
 }
-// The best English Wikipedia library in a folder, if any: one of the packs before any other, the biggest pack, then
-// the newest edition.
+// The best Wikipedia library in a folder, if any: one of the packs before any other, the biggest pack, English before
+// another language, then the newest edition.
 function libraryIn(dir) {
   let names = [];
   try { names = fs.readdirSync(dir).filter((n) => /\.zim$/i.test(n)); } catch {}
-  const rank = (id) => (id.pack === 'other' ? 0 : packs().length - packs().findIndex((p) => p.id === id.pack));
+  const rank = (id) => { const p = packOf(id.pack); return p ? 1 + 2 * ['test', 'top', 'all'].indexOf(p.kind) + (p.pics ? 1 : 0) : 0; };
+  const english = (id) => (id.lang === 'en' ? 1 : 0);
   const ids = names.map((n) => identify(path.join(dir, n))).filter((id) => id && id.wiki);
-  ids.sort((a, b) => rank(b) - rank(a) || b.date.localeCompare(a.date) || b.size - a.size);
+  ids.sort((a, b) => rank(b) - rank(a) || english(b) - english(a) || b.date.localeCompare(a.date) || b.size - a.size);
   return ids[0] ? path.join(dir, ids[0].file) : '';
 }
 
@@ -246,14 +259,15 @@ function find(title) {
   return null;
 }
 // Suggestions for what's been typed. The title list is case-sensitive, so it's searched as typed, with a capital
-// first letter, and in title case. Many matches are redirects to other articles ("Los Angeles 1932" leads to "1932
-// Summer Olympics"), so results are ranked: an exact match first, then articles whose own title starts with what was
+// first letter, and in title case (accented letters too: "élysée"). Many matches are redirects to other articles
+// ("Los Angeles 1932" leads to "1932 Summer Olympics"), so results are ranked: an exact match first, then articles whose own title starts with what was
 // typed (shortest first), then articles reached only through a redirect, then partial-phrase matches (below).
+const titleCase = (t) => t.replace(/(^|[^\p{L}\p{N}_])(\p{L})/gu, (_, a, c) => a + c.toUpperCase());
 function titles(q, limit = 8, deep = false) {
   if (!lib || !String(q).trim()) return [];
   if (process.env.E2K_TEST_LIBRARY_FAIL === 'search') throw new Error('Test: the library failed while searching');   // (tests)
   const t = String(q).trim(), lower = t.toLowerCase(), best = new Map();
-  for (const v of new Set([t, cap(t), t.replace(/\b\w/g, (c) => c.toUpperCase())])) {
+  for (const v of new Set([t, cap(t), titleCase(t)])) {
     for (const e of lib.titleEntries(v, limit * 4)) {
       const r = follow(e);
       if (!r || r.mime !== 'text/html' || r.path === 'index') continue;
@@ -272,7 +286,7 @@ function titles(q, limit = 8, deep = false) {
     const start = words.slice(0, k).join(' '), rest = words.slice(k).map((w) => w.toLowerCase());
     const has = (text) => rest.every((w) => text.toLowerCase().includes(w));
     const later = [];
-    for (const v of new Set([start, cap(start), start.replace(/\b\w/g, (c) => c.toUpperCase())])) {
+    for (const v of new Set([start, cap(start), titleCase(start)])) {
       for (const e of lib.titleEntries(v, 400)) {
         let r = lib.resolve(e);
         if (!r || r.mime !== 'text/html' || r.path === 'index' || best.has(r.path)) continue;
@@ -353,7 +367,8 @@ function random() {
 // Home's picks for a day while offline: Today's discovery (an article with a picture and a real first paragraph) and
 // the picture for the circle (an article's photo big enough to fill it, since most library pictures are small). Both
 // come from Wikipedia's Featured Articles in the library (src/data/featured.json), as Wikipedia's own Home does
-// online; a library with none of them (a small test library) uses any article. The same all day, a new pair each day.
+// online; a library with none of them (a small one, or one in another language: the list is
+// English) uses any article. The same all day, a new pair each day.
 const dailies = new Map();
 let featuredHere = null;   // the library's featured articles, as entries (a promise)
 // Long lookups pause now and then, so the app stays responsive meanwhile (the startup screen loads through the same
@@ -364,6 +379,7 @@ function featuredInLibrary() {
     featuredHere = (async () => {
       const mine = lib, found = [];
       let list = [];
+      if (openLang() !== 'en') return found;   // (a name spelled the same in both, such as Berlin, would be all it had)
       try { list = JSON.parse(fs.readFileSync(path.join(__dirname, 'src', 'data', 'featured.json'), 'utf8')); } catch {}
       for (let i = 0; i < list.length; i++) {
         if (i % 200 === 199) { await breather(); if (lib !== mine) return []; }
@@ -456,23 +472,32 @@ async function get(url, as = 'text') {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return as === 'text' ? res.text() : res;
 }
-// The latest edition of each pack: its file, date, size, and where Kiwix's mirror list for it is.
-async function fetchCatalog() {
-  const out = {};
-  for (const name of [...new Set(packs().map((p) => p.name))]) {
-    const xml = await get(`${CATALOG}?name=${encodeURIComponent(name)}&lang=eng&count=20`);
+// The latest edition of each of a language's packs: its file, date, size, and where Kiwix's mirror list for it is. Only
+// the language asked for, so choosing a library doesn't ask Kiwix for all six.
+async function fetchCatalog(lang) {
+  const out = {}, mine = packs().filter((p) => p.lang === lang);
+  for (const name of [...new Set(mine.map((p) => p.name))]) {
+    const xml = await get(`${CATALOG}?name=${encodeURIComponent(name)}&lang=${ISO[lang]}&count=20`);
     for (const e of xml.match(/<entry>[\s\S]*?<\/entry>/g) || []) {
       const tag = (k) => (new RegExp(`<${k}[^>]*>([\\s\\S]*?)</${k}>`).exec(e) || [])[1] || '';
       const link = (/<link [^>]*rel="http:\/\/opds-spec\.org\/acquisition\/open-access"[^>]*\/>/.exec(e) || [])[0] || '';
       const url = (/href="([^"]+)"/.exec(link) || [])[1], size = +((/length="(\d+)"/.exec(link) || [])[1] || 0);
-      const pack = packs().find((p) => p.name === tag('name') && p.flavour === tag('flavour'));
+      const pack = mine.find((p) => p.name === tag('name') && p.flavour === tag('flavour'));
       if (pack && url) out[pack.id] = { url, size, date: tag('updated').slice(0, 10), file: url.split('/').pop().replace(/\.meta4$/, '') };
     }
   }
-  state.catalog = out;
+  const rest = Object.fromEntries(Object.entries(state.catalog || {}).filter(([id]) => packOf(id) && packOf(id).lang !== lang));
+  state.catalog = { ...rest, ...out };
+  state.checkedBy = { ...state.checkedBy, [lang]: Date.now() };
   state.checked = Date.now();
   save();
-  return out;
+  return state.catalog;
+}
+// What's known already, if it's less than a day old and complete.
+async function catalogFor(lang) {
+  if (!ISO[lang]) lang = 'en';
+  const known = state.catalog && packs().every((p) => p.lang !== lang || state.catalog[p.id]);
+  if (!known || process.env.E2K_LIBRARY_CATALOG || Date.now() - (state.checkedBy[lang] || 0) > DAY) await fetchCatalog(lang);
 }
 
 // ---------- downloading ----------
@@ -548,7 +573,8 @@ function spaceCheck(packId) {
   // A little room to spare: 5% of the pack, between 200 MB and 1 GB.
   const spare = (n) => Math.min(1e9, Math.max(2e8, n * 0.05));
   const need = Math.max(0, c.size - have) + spare(c.size);
-  const fits = packs().filter((p) => { const s = state.catalog?.[p.id]?.size; return s && s + spare(s) <= free + old && !(fat32 && s > 4 * 1024 ** 3); })
+  const lang = (packOf(packId) || {}).lang;
+  const fits = packs().filter((p) => { const s = state.catalog?.[p.id]?.size; return p.lang === lang && s && s + spare(s) <= free + old && !(fat32 && s > 4 * 1024 ** 3); })
     .map((p) => p.id);
   const info = { need, free, total, fat32, size: c.size, fits };
   if (total && c.size + spare(c.size) > total) return { ok: false, tooSmall: true, ...info };
@@ -558,7 +584,7 @@ function spaceCheck(packId) {
 
 async function startDownload(packId, { removeOld = false, keepOld = false } = {}) {
   if (job || move || missing) return { error: 'busy' };
-  const c = state.catalog?.[packId] || (await fetchCatalog())[packId];
+  const c = state.catalog?.[packId] || (await fetchCatalog((packOf(packId) || PACKS[0]).lang))[packId];
   if (!c) return { error: 'This pack isn’t in Kiwix’s catalog right now.' };
   const sp = spaceCheck(packId);
   if (sp.noWrite) return { error: 'Encyclopedia 2000 can’t save files in this folder. Choose another with Change…' };
@@ -683,7 +709,7 @@ function pauseForQuit() { if (job) { job.abort(); job = null; } if (state.downlo
 const busy = () => !!(move || (job && state.download && state.download.status === 'downloading'));
 function quitInfo() {
   if (move) return { moving: true, label: labelOf(state.current), received: move.copied, size: move.size };
-  const d = state.download, p = d && packs().find((x) => x.id === d.pack);
+  const d = state.download, p = d && packOf(d.pack);
   return d && { label: p ? p.label : d.file, received: Math.min(d.size || 0, (d.done || 0) * (d.pieceLength || 0)), size: d.size };
 }
 // Starts an unfinished download again: one that was interrupted by quitting (or by the app closing unexpectedly).
@@ -813,15 +839,15 @@ function articleCount() {
 
 // The open library's name and size (null if it can't be read).
 function openInfo() {
-  try { return lib ? { title: lib.meta('Title'), date: lib.meta('Date'), articles: articleCount() } : null; } catch { return null; }
+  try { return lib ? { title: lib.meta('Title'), date: lib.meta('Date'), articles: articleCount(), lang: openLang() } : null; } catch { return null; }
 }
 function publicState() {
   const d = state.download;
   return {
     // Each pack's fit on the current drive (see spaceCheck), so the dialog can grey out the ones that can't go there.
-    packs: packs().map(({ id, label, desc, recommended, covers }) => ({ id, label, desc, recommended, covers, ...(state.catalog?.[id] || {}),
+    packs: packs().map(({ id, label, lang, kind, pics }) => ({ id, label, lang, kind, pics, ...(state.catalog?.[id] || {}),
       fit: state.catalog?.[id] && !(state.current && state.current.pack === id) ? spaceCheck(id) : null })),
-    current: state.current && { ...state.current, label: labelOf(state.current) }, override: override ? path.basename(override) : '',
+    current: state.current && { ...state.current, label: labelOf(state.current), lang: langOf(state.current) }, override: override ? path.basename(override) : '',
     open: openInfo(),
     missing: missing ? { where: libDir() } : null,
     move: move && { to: move.dir, copied: move.copied, size: move.size, speed: move.speed, eta: move.eta },
@@ -853,7 +879,7 @@ function setup({ offline = () => false } = {}) {
       return new Response(lib.content(e), { headers: { 'content-type': e.mime || 'application/octet-stream', 'access-control-allow-origin': '*' } });
     } catch { return new Response('The offline library can’t be read', { status: 404 }); }   // its drive was disconnected (see lost)
   });
-  ipcMain.handle('library:info', () => { try { return lib ? { title: lib.meta('Title'), date: lib.meta('Date'), language: lib.meta('Language'), articles: articleCount() } : null; } catch { return null; } });
+  ipcMain.handle('library:info', () => { try { return lib ? { title: lib.meta('Title'), date: lib.meta('Date'), lang: openLang(), articles: articleCount() } : null; } catch { return null; } });
   // A library that can't be read (its drive was disconnected) answers like no library at all; see lost().
   // A library that fails while being read isn't passed off as "nothing found" any more (a Reddit user's full
   // Wikipedia file, 2026-11-27: every search said "No matches"): the error is noted (noteError) and the window can ask.
@@ -867,7 +893,7 @@ function setup({ offline = () => false } = {}) {
   ipcMain.handle('library:state', () => publicState());
   // Kiwix asks apps to go easy on its catalog (every Kiwix reader uses it), so the Offline Library window reuses what
   // it fetched in the last day instead of asking each time it opens. (Requests are compressed, as Kiwix asks.)
-  ipcMain.handle('library:catalog', async () => { try { if (!state.catalog || packs().some((p) => !state.catalog[p.id]) || process.env.E2K_LIBRARY_CATALOG || Date.now() - (state.checked || 0) > DAY) await fetchCatalog(); return publicState(); } catch (e) { return { ...publicState(), error: 'Kiwix’s catalog couldn’t be reached. Check your connection.' }; } });
+  ipcMain.handle('library:catalog', async (_e, lang = langOf(state.current)) => { try { await catalogFor(lang); return publicState(); } catch { return { ...publicState(), error: 'Kiwix’s catalog couldn’t be reached. Check your connection.' }; } });
   ipcMain.handle('library:download', (_e, packId, opts) => startDownload(packId, opts));
   ipcMain.handle('library:space', (_e, packId) => spaceCheck(packId));
   ipcMain.handle('library:pause', () => { pause(); return publicState(); });
@@ -880,7 +906,7 @@ function setup({ offline = () => false } = {}) {
   ipcMain.handle('library:open-dir', () => shell.openPath(libDir()));
   // Check for new editions at most once a month, quietly: only with a library installed, and never in Offline mode
   // (people who don't use the offline library never contact Kiwix).
-  if (state.current && !offline() && Date.now() - (state.checked || 0) > MONTH) setTimeout(() => { if (!offline()) fetchCatalog().then(broadcast, () => {}); }, 15000);
+  if (state.current && !offline() && Date.now() - (state.checkedBy[langOf(state.current)] || 0) > MONTH) setTimeout(() => { if (state.current && !offline()) fetchCatalog(langOf(state.current)).then(broadcast, () => {}); }, 15000);
 }
 
 module.exports = { setup, busy, pauseForQuit, quitInfo };

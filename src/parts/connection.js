@@ -90,9 +90,13 @@ E2KParts['connection'] = (A) => {
   // from picking Offline asks once, when it's done, whether to switch.
   // A library that can't be found keeps Offline mode on (the pages say what happened), and when it's back, the page on
   // screen comes again from it.
+  let known = false;
+  let libFile;   // the installed library's file (undefined until the app has asked once)
   function libChanged(s) {
-    const wasMissing = !!A.libMissing;
+    const wasMissing = !!A.libMissing, before = libFile;
+    libFile = s?.current?.file || libFile;
     A.hasLib = !!(s && s.open);
+    A.libLang = s?.open?.lang || 'en';
     A.libMissing = s && s.missing ? { label: s.current ? s.current.label : 'Your offline library', where: s.missing.where } : null;
     A.downloadsKnown.then(() => { if (!A.hasLib && !A.libMissing && !A.hasDownloads && isOffline()) setOffline(false); });
     updateNet();
@@ -102,10 +106,16 @@ E2KParts['connection'] = (A) => {
       store.set('offlineWhenReady', false);
       if (isOffline()) return;
       if (now) { setOffline(true); return; }
+      if (E2KLibrary.inSetup()) return;   // the walkthrough's last page offers it
       A.dialog('Encyclopedia 2000', 'Your offline library is ready',
         [`${s.current ? s.current.label : s.open.title} · ${s.open.articles.toLocaleString('en-US')} articles. Switch to Offline mode now? You can switch back any time from the status bar.`],
         [['Stay online'], ['Switch to Offline', () => setOffline(true), true]]);
+    } else if (A.hasLib && known && libFile !== before && !E2KLibrary.isOpen()) {
+      // One finished downloading while its window was closed: a word in the status bar.
+      A.setIdle(`${s.current.label} is ready to read offline`);
+      announce(`${s.current.label} is ready to read offline.`);
     }
+    known = true;
   }
   if (window.e2k.library) {
     window.e2k.library.onUpdate(libChanged);

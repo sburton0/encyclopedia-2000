@@ -31,8 +31,8 @@ Encyclopedia 2000 collects no personal information and has no ads or accounts. Y
 
 ## Features
 
-- **Offline Library** (Tools → Offline Library): download Wikipedia from [Kiwix](https://kiwix.org) and read, search, and explore without an internet connection. Choose the best 220,000 articles with pictures (7 GB) or text only (2.7 GB), or all of Wikipedia (53 GB text only, 127 GB with pictures). Downloads come through Kiwix's mirrors, are checked piece by piece, can be paused, and resume after the app closes. Save the library to any folder or drive; it can be moved later, and a library on a drive that's unplugged opens again by itself when the drive is back.
-- **Open a library file** you already have (a Kiwix `.zim` file): Tools → Offline Library → Open library file…, or **Use my file…** when switching to Offline mode. A library file next to the app (on a USB stick, say) opens by itself.
+- **Offline Library** (Tools → Offline Library): download Wikipedia from [Kiwix](https://kiwix.org) and read, search, and explore without an internet connection. A step-by-step walkthrough helps you choose your first one: English, Spanish, French, German, Italian, or Portuguese; the most important articles or all of them; with pictures or without (from about 1 GB to 127 GB). Downloads come through Kiwix's mirrors, are checked piece by piece, can be paused, and resume after the app closes. Save the library to any folder or drive; it can be moved later, and a library on a drive that's unplugged opens again by itself when the drive is back.
+- **Open a library file** you already have (a Kiwix `.zim` file): Tools → Offline Library → **Use my file…** in the walkthrough, or More options → **Open library file…** once you have a library. A library file next to the app (on a USB stick, say) opens by itself.
 - **Online or Offline** (the light in the status bar): **Offline mode** loads nothing from the internet and reads everything from the library; **Use the offline library first** reads from the library even when online (faster, less data). If the internet drops, articles in the library keep working. Offline, the Home screen picks today's discovery and picture from the library, and the Almanac and Timeline use highlights that ship with the app.
 - **Splash screen** with an animated bloom and a startup jingle synthesized live with the Web Audio API (no audio files). Click or press a key to skip.
 - **Home screen**: Picture of the Day at the center, today's featured article, an almanac of events from this date, and the Explore shelf of sections.
@@ -115,6 +115,7 @@ Animal Sounds' recordings and pictures (`src/activities/animals/`, with the cred
 | `library.js` | The offline library in the main process: Kiwix's catalog, downloads through mirrors, moving, and serving the library at `e2k-zim://` |
 | `zim-reader.js` | Reads Kiwix library files (ZIM) in plain JavaScript |
 | `src/library-ui.js` | The Offline Library window (Tools → Offline Library) |
+| `src/library-setup.js` | The step-by-step walkthrough for the first offline library |
 | `src/kinds.js` | Picks an icon for search results without a picture (person, place, team, film, music) |
 | `src/activities/` | The activities (Periodic Table, The Day You Were Born, Solar System, Lifelines, World Clock, Almanac Calendar) |
 | `src/bloom.js` | Draws the bloom artwork |

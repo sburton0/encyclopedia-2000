@@ -49,7 +49,7 @@ E2KParts.gallery = (A) => {
         h('figure', {}, h('img', { src: full, alt: caption, onclick: () => lightbox(full, caption) })),
         h('div', { class: 'desc' }, caption),
         img.fromLibrary
-          ? h('div', { class: 'credit' }, `${longDate(date)} · From your offline library`, bandBtn(`Read about ${img.title}`, () => openArticle(img.title)))
+          ? h('div', { class: 'credit' }, `${longDate(date)} · From your offline library`, bandBtn(`Read about ${img.title}`, () => openArticle(img.ref || img.title)))
           : h('div', { class: 'credit' },
             `${longDate(date)} · ${strip(img.artist?.text) || 'Unknown artist'} · ${img.license?.type || ''}`,
             img.file_page ? bandBtn('View on Wikimedia Commons', () => window.e2k.openExternal(img.file_page), 'ext') : null));

@@ -61,14 +61,22 @@ window.Wiki = (() => {
   const LIB = 'e2k-zim://lib/C/';
   const lib = window.e2k && window.e2k.library;
   let libInfo;   // undefined until asked, then the library's details or null
-  const library = async () => (libInfo !== undefined ? libInfo : (libInfo = lib ? await lib.info().catch(() => null) : null));
+  const library = async () => {
+    if (libInfo === undefined) { libInfo = lib ? await lib.info().catch(() => null) : null; libLang = libInfo?.lang || 'en'; }
+    return libInfo;
+  };
+  // The language of its articles. A library holds one Wikipedia: articles in other languages aren't looked for in it, and
+  // what it finds is named in its language ("de:Mond"), whatever language is chosen.
+  let libLang = 'en';
+  const libRef = (title) => E2KLang.ref(libLang, title);
   const pref = (k, d) => { try { const v = localStorage.getItem('e2k.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } };
   // Offline mode (the status bar's connection menu): only the library, and nothing from the internet.
   const offlineMode = () => !!(window.e2k && window.e2k.net && window.e2k.net.offline());
   const libraryFirst = () => offlineMode() || pref('libraryFirst', false) || !connected();
   const libUrl = (p) => LIB + p.split('/').map(encodeURIComponent).join('/');
   // A library installed, swapped, or removed: forget what's cached about the old one.
-  if (lib && lib.onUpdate) lib.onUpdate(() => { libInfo = undefined; pages.clear(); });
+  if (lib && lib.onUpdate) lib.onUpdate((s) => { libInfo = undefined; pages.clear(); if (s?.open) libLang = s.open.lang || 'en'; });
+  library();
 
   // Sharp pictures: with "library first" on and the computer online, library articles can swap their pictures for
   // Wikipedia's full-size versions (the library keeps small copies). Off when the user picks the library's pictures
@@ -76,14 +84,14 @@ window.Wiki = (() => {
   const sharp = () => pref('libraryFirst', false) && pref('libraryPictures', 'online') === 'online' && connected() && !offlineMode();
   // The same picture on Wikipedia, by its file name, at a standard thumbnail width. The library names a picture after
   // its file (an SVG drawing as "Name.svg.png", a comma as "%2C"), and Special:FilePath finds it on Commons or, for
-  // pictures like team logos, on English Wikipedia.
+  // pictures like team logos, on the library's own Wikipedia.
   const WIDTHS = [250, 330, 500, 960, 1280];
   function sharpUrl(libSrc, px) {
     let name = libSrc.split('/').pop();
     try { name = decodeURIComponent(decodeURIComponent(name)); } catch { try { name = decodeURIComponent(name); } catch {} }
     name = name.replace(/\.svg\.png$/i, '.svg');
     const w = WIDTHS.find((x) => x >= px) || WIDTHS[WIDTHS.length - 1];
-    return `${BASE}/wiki/Special:FilePath/${encodeURIComponent(name)}?width=${w}`;
+    return `${E2KLang.host(libLang)}/wiki/Special:FilePath/${encodeURIComponent(name)}?width=${w}`;
   }
 
   // Library pages, parsed once per article (the article and its summary are asked for together).
@@ -135,7 +143,7 @@ window.Wiki = (() => {
     const para = p && p.cloneNode(true);
     if (para) para.querySelectorAll('style, link, sup.reference, sup.mw-ref, .mw-ref').forEach((x) => x.remove());
     const extract = para ? para.textContent.replace(/\[(\d+|[a-z])\]/g, '').replace(/\s+/g, ' ').trim() : '';
-    return { titles: { normalized: found.title, canonical: found.path }, title: found.title, description: '', extract, fromLibrary: true,
+    return { titles: { normalized: found.title, canonical: found.path }, title: found.title, ref: libRef(found.title), description: '', extract, fromLibrary: true,
       section: found.section || '',   // a page that leads to a section of this article: that section
       thumbnail: img ? { source: new URL(img.getAttribute('src'), base).href, sharp: sharp() ? sharpUrl(img.getAttribute('src'), 500) : '' } : undefined };
   }
@@ -166,8 +174,7 @@ window.Wiki = (() => {
   // Runs online() or a copy on this computer for an article: the offline library's (offline()), or a downloaded one
   // (downloaded()), following the rules above. The library comes first; a downloaded copy fills in what it lacks.
   async function article(title, online, offline, downloaded) {
-    // (The library is English Wikipedia for now, so only an English article is looked for in it.)
-    const found = E2KLang.of(title) === 'en' && (await library()) ? await lib.find(title).catch(() => null) : null;
+    const found = (await library()) && E2KLang.of(title) === libLang ? await lib.find(E2KLang.show(title)).catch(() => null) : null;
     const copy = !found && downloads ? await downloads.find(title).catch(() => null) : null;
     if (!found && !copy && offlineMode()) throw Object.assign(new Error('Not in the offline library'), { notInLibrary: true });
     const here = found ? () => offline(found) : copy ? () => downloaded(copy) : null;
@@ -175,8 +182,8 @@ window.Wiki = (() => {
     if (libraryFirst()) return here();
     try { return await online(); } catch (e) { return here(); }
   }
-  // (Its library is in English: with another language chosen, it's used only when Wikipedia can't be reached.)
-  const libraryOnly = () => offlineMode() || !connected() || (pref('libraryFirst', false) && E2KLang.chosen() === 'en');
+  // (With another language chosen than the library's, it's used only when Wikipedia can't be reached.)
+  const libraryOnly = () => offlineMode() || !connected() || (pref('libraryFirst', false) && E2KLang.chosen() === libLang);
   async function search(online, offline) {
     if (!(await library())) return online();
     if (libraryOnly()) return offline();
@@ -186,12 +193,13 @@ window.Wiki = (() => {
   const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   // What Wikipedia's search found, each with the name the app keeps it by ("de:Mond").
   const named = (lang) => (r) => ({ ...r, pages: (r.pages || []).map((p) => ({ ...p, ref: E2KLang.ref(lang, p.title) })) });
-  const libTitles = async (q, n, deep) => (await lib.titles(q, n, deep)).map((t) => ({ title: t.title, description: '', excerpt: esc(t.extract || ''), thumbnail: t.thumb ? { url: t.thumb } : null }));
+  const libTitles = async (q, n, deep) => (await lib.titles(q, n, deep)).map((t) => ({ title: t.title, ref: libRef(t.title), description: '', excerpt: esc(t.extract || ''), thumbnail: t.thumb ? { url: t.thumb } : null }));
 
   // ---------- Home and the almanac offline ----------
   // Offline (or in Offline mode, or when Wikipedia can't be reached), Home's feeds come from the library's picks for
   // the day and the "On this day" highlights saved with the app (data/onthisday.js, loaded when first needed), in the
-  // same shapes as Wikipedia's. An event links to its article only if the library has it.
+  // same shapes as Wikipedia's. An event links to its article only if the library has it (the highlights are in English, so
+  // only an English library does).
   let saved;
   const savedDays = () => saved || (saved = new Promise((resolve) => {
     if (window.E2K_ONTHISDAY) return resolve(window.E2K_ONTHISDAY);
@@ -203,7 +211,7 @@ window.Wiki = (() => {
   }));
   async function savedDay(date) {
     const d = await savedDays(), rows = (d && d.days[`${pad(date.getMonth() + 1)}-${pad(date.getDate())}`]) || [];
-    const has = await library();
+    const has = (await library()) && libLang === 'en';
     return Promise.all(rows.map(async ([year, text, title]) => {
       const found = has && title ? await lib.find(title).catch(() => null) : null;
       return { year, text, pages: found ? [{ title: found.title, titles: { normalized: found.title } }] : [] };
@@ -213,7 +221,7 @@ window.Wiki = (() => {
     const key = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
     const pick = (await library()) ? await lib.daily(key).catch(() => null) : null;
     const tfa = pick && pick.disc ? await libSummary(pick.disc).catch(() => null) : null;
-    const image = pick && pick.pic ? { title: pick.pic.title, fromLibrary: true, thumbnail: { source: pick.pic.src } } : null;
+    const image = pick && pick.pic ? { title: pick.pic.title, ref: libRef(pick.pic.title), fromLibrary: true, thumbnail: { source: pick.pic.src } } : null;
     return { offline: true, tfa, image, onthisday: await savedDay(date) };
   }
   async function feed(online, offline) {
@@ -266,7 +274,7 @@ window.Wiki = (() => {
       .then((r) => Object.fromEntries((r.query?.pages || []).map((p) => [p.title, p.revisions?.[0]?.slots?.main?.content || '']))),
     // Not through the browser's cache: it sends identical requests made at the same time one after another (to see if it
     // can reuse the first answer), which made the Articles page's random picks arrive in a line instead of together.
-    // (ref: the name the app keeps the article by, in the language chosen; the library's are in English.)
+    // (ref: the name the app keeps the article by, in the language chosen, or the library's.)
     random: (lang = E2KLang.chosen()) => search(() => get(`${E2KLang.host(lang)}/api/rest_v1/page/random/summary`, 'json', true, { cache: 'no-store' })
       .then((s) => ({ ...s, ref: E2KLang.ref(lang, s.titles?.normalized || s.title) })), async () => { const r = await lib.random(); if (!r) throw new Error('The library is empty'); return libSummary(r); }),
     // Several random articles in one request, each shaped like a summary (title, description, extract, thumbnail), for

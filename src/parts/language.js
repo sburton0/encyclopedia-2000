@@ -52,8 +52,8 @@ E2KParts['language'] = (A) => {
     A.fn.closeNet();
     A.closeReading();
     const now = E2KLang.chosen();
-    // The offline library is in English, so Offline mode is too, whatever is chosen here.
-    const note = isOffline() && A.hasLib ? 'You’re in Offline mode, which searches your offline library, in English.' : 'Articles, search, and pictures. Menus stay in English.';
+    // Offline mode reads the library, in the library's language, whatever is chosen here.
+    const note = isOffline() && A.hasLib ? `You’re in Offline mode, which searches your offline library, in ${E2KLang.english(A.libLang)}.` : 'Articles, search, and pictures. Menus stay in English.';
     pop = h('div', { class: 'readpop lgpop', role: 'menu', 'aria-label': 'Wikipedia language', 'aria-describedby': 'lg-note', onmousedown: (e) => e.stopPropagation() },
       h('div', { class: 'hd', 'aria-hidden': 'true' }, 'Wikipedia language'),
       E2KLang.codes.map((c) => h('div', { class: 'it mi' + (c === now ? ' on' : ''), role: 'menuitemradio', 'aria-checked': String(c === now), tabindex: -1, 'data-lang': c,

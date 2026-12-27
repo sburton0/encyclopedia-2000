@@ -87,7 +87,7 @@ E2KParts['home'] = (A) => {
       if (img.fromLibrary) {
         dialHd.textContent = 'FROM YOUR OFFLINE LIBRARY';
         dial.title = img.title;
-        dial.onclick = () => openArticle(img.title);
+        dial.onclick = () => openArticle(img.ref || img.title);
       } else if (d.offline) dialCap.textContent = 'Back when you’re online';
 
       const tfa = d.tfa;
@@ -98,7 +98,7 @@ E2KParts['home'] = (A) => {
         setDiscPicture(tfa.thumbnail?.source);
         discTitle.textContent = t;
         discText.textContent = tfa.extract || '';
-        discMore.onclick = discThumb.onclick = () => openArticle(t);
+        discMore.onclick = discThumb.onclick = () => openArticle(tfa.ref || t);
         discThumb.setAttribute('aria-label', `Read about ${t}`);
       } else if (d.offline && A.libMissing) {
         discTitle.textContent = 'Your offline library can’t be found.';

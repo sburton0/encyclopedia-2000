@@ -63,7 +63,7 @@ contextBridge.exposeInMainWorld('e2k', {
     random: () => ipcRenderer.invoke('library:random'),
     daily: (key) => ipcRenderer.invoke('library:daily', key),
     state: () => ipcRenderer.invoke('library:state'),
-    catalog: () => ipcRenderer.invoke('library:catalog'),
+    catalog: (lang) => ipcRenderer.invoke('library:catalog', lang),   // the packs in one language
     space: (pack) => ipcRenderer.invoke('library:space', pack),
     download: (pack, opts) => ipcRenderer.invoke('library:download', pack, opts),
     pause: () => ipcRenderer.invoke('library:pause'),
