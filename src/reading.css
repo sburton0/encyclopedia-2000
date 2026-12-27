@@ -71,6 +71,10 @@
 .lgpop .it { margin: 0; }
 .lgpop .it b { font: 400 14px "Segoe UI"; }
 .lgpop .it .c { margin-left: auto; color: #8f9dbd; font-size: 11px; }
+.readpop.lgpop.art { width: 320px; }
+.lgpop.art .it b { flex: none; width: 74px; }
+.lgpop .it .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c9d6ee; font: 13px "Segoe UI"; }
+.lgpop .it .n.none { color: #9fb0cf; font-style: italic; }
 .lgpop .auto { margin: 2px 8px 6px; }
 /* Text size */
 .readpop .size { display: flex; align-items: center; gap: 6px; }

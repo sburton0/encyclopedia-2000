@@ -260,6 +260,7 @@ window.Wiki = (() => {
     imgs.forEach((img) => io.observe(img));
   }
 
+  const versions = new Map();   // see versions() below
   return {
     library,
     libraryOnly,
@@ -290,6 +291,18 @@ window.Wiki = (() => {
     // section's anchor, or ''. (The page service follows the redirect but drops the section.)
     redirectSection: (ref) => get(`${at(ref).base}/w/api.php?action=query&redirects=1&titles=${encodeURIComponent(at(ref).title)}&format=json&formatversion=2&origin=*`)
       .then((r) => (r.query?.redirects || []).map((x) => x.tofragment || '').filter(Boolean).pop() || '', () => ''),
+    // The same article on the app's other Wikipedias, as they link to each other: { de: 'de:Mond', … }, without those that
+    // have none. Kept while the app is open.
+    versions(ref) {
+      if (!versions.has(ref)) {
+        const { lang, title, base } = at(ref);
+        const p = get(`${base}/w/api.php?action=query&prop=langlinks&lllimit=max&redirects=1&titles=${encodeURIComponent(title)}&format=json&formatversion=2&origin=*`)
+          .then((r) => ({ ...Object.fromEntries((r.query?.pages?.[0]?.langlinks || []).filter((l) => E2KLang.codes.includes(l.lang)).map((l) => [l.lang, E2KLang.ref(l.lang, l.title)])), [lang]: ref }));
+        p.catch(() => versions.delete(ref));
+        versions.set(ref, p);
+      }
+      return versions.get(ref);
+    },
     // Every picture, video, and sound in an article, in the order they appear. (Files are named "File:…" whatever the
     // article's language calls them.)
     mediaList: (ref) => article(ref, () => get(`${at(ref).base}/api/rest_v1/page/media-list/${enc(at(ref).title)}?redirect=true`), libMedia, savedMedia)
