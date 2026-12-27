@@ -2018,7 +2018,7 @@ module.exports = [
     async run(t) {
       // [article, a fact it must have, a value that must be one fact by itself]
       const LIST = [['fr:Tigre', 'Ordre', 'Carnivora'], ['fr:The Beatles', "Pays d'origine", 'Royaume-Uni'], ['fr:France', 'Devise', 'Liberté'], ['fr:La Joconde', 'Artiste', 'Vinci'],
-        ['de:London Underground', 'Stadt', 'London'], ['de:Tiger', 'Ordnung', 'Raubtiere'], ['de:Titanic (Schiff)', 'Schiffstyp', 'Passagier'], ['pt:Cafeína', 'CAS', '58-08-2'], ['it:Chicago', 'Stato', 'Stati Uniti']];
+        ['de:London Underground', 'Stadt', 'London'], ['de:Tiger', 'Ordnung', 'Raubtiere'], ['de:Titanic (Schiff)', 'Schiffstyp', 'Passagier'], ['pt:Cafeína', 'CAS', '58-08-2'], ['pt:Lua', 'Adjetivos', 'Lunar'], ['it:Chicago', 'Stato', 'Stati Uniti']];
       for (const [ref, key, value] of LIST) {
         await t.js(`E2K.openArticle(${JSON.stringify(ref)});`);
         const title = ref.slice(3);
@@ -2026,6 +2026,7 @@ module.exports = [
         const r = await t.js('return { facts: [...document.querySelectorAll(".facts .r")].map((x) => [...x.children].map((c) => c.textContent)), left: [...document.querySelectorAll(".content.article .text .infobox")].filter((b) => { const h2 = document.querySelector(".content.article .text h2"); return !h2 || (b.compareDocumentPosition(h2) & 4); }).length };');
         const f = r.facts.find((x) => x[0] === key);
         t.check(`${ref}: "${key}" is a quick fact`, !!f && f[1].includes(value), JSON.stringify(r.facts).slice(0, 700));
+        t.check(`${ref}: no fact is only a joining word`, !r.facts.some((x) => /^(ou|o|oder|y|e|et|und)$/i.test(x[1])), JSON.stringify(r.facts).slice(0, 400));
         t.check(`${ref}: no fact box is left in the introduction`, r.left === 0, r.left);
         await t.shot(ref.replace(/\W+/g, '-'));
         await t.sleep(1200);

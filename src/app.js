@@ -730,7 +730,7 @@
         cell.querySelectorAll('li, div, p').forEach((el) => el.append('; '));
         let v = cell.textContent.replace(/\[(\d+|[a-z])\]/g, '').replace(/\s+/g, ' ').replace(/(\s*;\s*)+/g, '; ').replace(/^[;\s]+|[;\s]+$/g, '').trim();
         // A row left with only joining words or marks (a picture with no text for screen readers): not worth showing.
-        if (!k || !v || k.length > 40 || /^(?:\s|or|and|[,;/&·–—-])*$/i.test(v)) continue;
+        if (!k || !v || k.length > 40 || (lang === 'en' ? /^(?:\s|or|and|[,;/&·–—-])*$/i : /^(?:\s|ou|o|oder|y|e|et|und|[,;/&·–—-])*$/i).test(v)) continue;
         if (v.length > 90) v = v.slice(0, 87) + '…';
         facts.push([k, v]);
         if (facts.length >= 10) break;
