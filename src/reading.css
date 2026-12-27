@@ -104,6 +104,8 @@
   :root[data-page="sepia"] .text a { color: #1f4f8a; border-bottom-color: rgba(31, 79, 138, .45); }
   :root[data-page="sepia"] .text figure, :root[data-page="sepia"] .text .tmulti, :root[data-page="sepia"] .media .frame,
   :root[data-page="sepia"] .facts, :root[data-page="sepia"] .card { background: #fbf5e7; border-color: #d9c9a6; }
+  :root[data-page="sepia"] .text .sounds, :root[data-page="sepia"] .text ul.gallery li.gallerybox { background: #fbf5e7; border-color: #d9c9a6; color: #5a4a35; }
+  :root[data-page="sepia"] .text .aud { background: #f4ead5; border-color: #d9c9a6; }
   :root[data-page="sepia"] .text th { background: #eadcbd; }
   :root[data-page="sepia"] .text th, :root[data-page="sepia"] .text td { border-color: #d6c4a0; }
   :root[data-page="sepia"] .text figcaption, :root[data-page="sepia"] .media .cap, :root[data-page="sepia"] .text .tmulti,
@@ -138,6 +140,14 @@
   :root[data-page="dark"] .text a:hover { color: #ffc46b; border-bottom-color: #ffc46b; }
   :root[data-page="dark"] .text figure, :root[data-page="dark"] .text .tmulti, :root[data-page="dark"] .media .frame,
   :root[data-page="dark"] .facts, :root[data-page="dark"] .card { background: var(--dk-box); border-color: var(--dk-line); }
+  /* Boxes of sounds ("Listen") and galleries: their links are the page's light blue, so the boxes are dark too. */
+  :root[data-page="dark"] .text .sounds, :root[data-page="dark"] .text ul.gallery li.gallerybox { background: var(--dk-box); border-color: var(--dk-line); color: var(--dk-soft); }
+  :root[data-page="dark"] .text .sounds h6, :root[data-page="dark"] .text ul.gallery li.gallerycaption { color: var(--dk-h3); }
+  :root[data-page="dark"] .text .aud { background: var(--dk-th); border-color: var(--dk-line); }
+  :root[data-page="dark"] .text .aud .info b { color: var(--dk-text); }
+  :root[data-page="dark"] .text .aud .tm { color: var(--dk-mute); }
+  :root[data-page="dark"] .text .aud .bar::before { background: var(--dk-line); }
+  :root[data-page="dark"] .text .sounds .adesc { color: var(--dk-soft); }
   :root[data-page="dark"] .text figcaption, :root[data-page="dark"] .media .cap, :root[data-page="dark"] .text .tmulti,
   :root[data-page="dark"] .card .b p, :root[data-page="dark"] .res p { color: var(--dk-soft); }
   :root[data-page="dark"] .facts { color: var(--dk-text); }

@@ -640,9 +640,17 @@
 
     // "[citation needed]" and the like, which only English's are marked as not for printing ("[carece de fontes]").
     if (lang !== 'en') body.querySelectorAll('sup').forEach((s) => { if (/^\s*\[[^\]\d][^\]]*\]\s*[?!]?\s*$/.test(s.textContent)) s.remove(); });
-    // Parentheses in the introduction that held only what was taken out above, such as a "listen" button.
-    body.querySelectorAll('p').forEach((p) => {
-      if (!inLead(p) || !/\(\s*\)/.test(p.textContent)) return;
+    if (lang !== 'en') {
+      // A line French articles keep for other sites' excerpts, only repeating the name; and pictures Wikipedia itself
+      // couldn't show, left as code ("[[File:|22x20px|border]]").
+      body.querySelectorAll('p.noexcerpt').forEach((p) => p.remove());
+      const walk = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) if (walk.currentNode.nodeValue.includes('[[File:|')) walk.currentNode.nodeValue = walk.currentNode.nodeValue.replace(/\[\[File:\|[^\]]*\]\]/g, '');
+    }
+    // Parentheses that held only what was taken out above, such as a "listen" button. (In English, only the
+    // introduction's.)
+    body.querySelectorAll('p, li').forEach((p) => {
+      if ((lang === 'en' && !inLead(p)) || p.querySelector('code, pre') || !/\(\s*\)/.test(p.textContent)) return;
       const texts = [], walk = doc.createTreeWalker(p, NodeFilter.SHOW_TEXT);
       while (walk.nextNode()) if (walk.currentNode.nodeValue) texts.push(walk.currentNode);
       texts.forEach((n, i) => {
@@ -670,19 +678,31 @@
     // Infobox -> quick facts
     const facts = [];
     let infoImg = null;
-    const ib = body.querySelector('table.infobox');
+    // (Elsewhere the box can be a <div> holding tables, as in French, or a plain table at the side of the introduction
+    // with a name and a value in each row, as in some German articles.)
+    const plainBox = () => [...body.querySelectorAll('table.float-right')].find((t) => inLead(t) && !t.querySelector('table')
+      && [...t.rows].filter((r) => r.cells.length === 2).length >= 4 && [...t.rows].every((r) => r.cells.length <= 2));
+    const ib = body.querySelector(lang === 'en' ? 'table.infobox' : 'table.infobox, div.infobox') || (lang !== 'en' && plainBox()) || null;
+    // A table inside the box is a group of facts when it has its row to itself (German "Schiffsdaten", Portuguese
+    // "Identificadores"); beside a name, it's that fact's value (Spanish "Magnitud aparente").
+    const ownFact = (tr) => {
+      for (let t = tr.closest('table'); t && t !== ib && ib.contains(t); t = t.parentElement.closest('table')) {
+        const cell = t.parentElement.closest('td, th');
+        if (cell && ib.contains(cell) && cell.parentElement.cells.length > 1) return false;
+      }
+      return true;
+    };
     if (ib) {
-      const im = ib.querySelector('img');
+      const im = (lang !== 'en' && [...ib.querySelectorAll('img')].find((i) => +i.getAttribute('width') >= 60)) || ib.querySelector('img');
       if (im) infoImg = https(im.getAttribute('src'));
       for (const tr of ib.querySelectorAll('tr')) {
-        // (Rows of a table inside a fact are part of that fact, not facts of their own: Spanish "Magnitud aparente".)
-        if (lang !== 'en' && tr.closest('table') !== ib) continue;
+        if (lang !== 'en' && (!ownFact(tr) || (tr.cells.length === 1 && tr.querySelector('table')))) continue;
         // (German fact boxes are often rows of two plain cells: the first is the name.)
         const pair = lang !== 'en' && !tr.querySelector('th, table') && tr.cells.length === 2 && !tr.cells[0].querySelector('img') ? tr.cells : null;
         const th = pair ? pair[0] : tr.querySelector('th');
         const td = pair ? pair[1] : tr.querySelector('td');
         if (!th || !td) continue;
-        const k = th.textContent.replace(/\s+/g, ' ').trim();
+        const k = th.textContent.replace(/\s+/g, ' ').trim().replace(lang === 'en' ? /$^/ : /\s*:$/, '');
         const cell = td.cloneNode(true);
         // Footnote marks ("[1]", "[a]") and hidden styles go; superscript numbers stay superscript ("km²", not "km2");
         // and a one-letter code linked in parentheses ("Crewed lunar landing (G)", NASA's mission type) is dropped.
@@ -691,8 +711,10 @@
         cell.querySelectorAll('.geo-nondefault, .geo-multi-punct, .geo-dec, [style*="display:none"]').forEach((el) => el.remove());
         // Small pictures standing for a word or symbol (Moon's "Symbol": ☾ or ☽) become the text Wikipedia gives them for
         // screen readers; other pictures go (the facts are text).
+        // (Small flags beside a country's name would say it twice: "Drapeau du Royaume-Uni Royaume-Uni".)
+        const words = lang !== 'en' && cell.textContent.trim();
         cell.querySelectorAll('img').forEach((img) => {
-          const alt = (img.getAttribute('alt') || '').trim(), w = Number(img.getAttribute('width')) || 0, hh = Number(img.getAttribute('height')) || 0;
+          const alt = words && /drapeau|bandera|flagge|bandiera|bandeira/i.test(img.getAttribute('alt') || '') ? '' : (img.getAttribute('alt') || '').trim(), w = Number(img.getAttribute('width')) || 0, hh = Number(img.getAttribute('height')) || 0;
           img.replaceWith(alt && alt.length <= 40 && Math.max(w, hh) > 0 && Math.max(w, hh) <= 60 ? alt : '');
         });
         const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '-': '⁻', '−': '⁻' };
@@ -745,8 +767,9 @@
           a.setAttribute('href', '#');
           a.dataset.title = E2KLang.ref(lang, t);
           a.removeAttribute('title');
-          // (Not years; nor, elsewhere, days of the year, which open every biography: "14. März", "18 aprile", "14 de marzo".)
-          const day = lang !== 'en' && /^\d{1,2}(\.|º|°|er)? (de )?\p{L}+$/u.test(t);
+          // (Not years; nor, elsewhere, a year in something ("1808 en musique classique") or days of the year, which open every biography: "14. März", "18 aprile", "14 de marzo".)
+          // (Nor the sounds in a French pronunciation: "API b".)
+          const day = lang !== 'en' && /^API \S{1,3}$|^Prononciation d|^\d{4} \p{Ll}|^\d{1,2}(\.|º|°|er)? (de )?\p{L}+$/u.test(t);
           if (related.length < 8 && !related.includes(a.dataset.title) && !a.closest('figure, table') && !/^\d+$/.test(t) && !day) related.push(a.dataset.title);
         }
       } else if (/^(https?:)?\/\//.test(href)) {

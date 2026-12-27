@@ -95,6 +95,30 @@ async function noNet(t, on) {
   await d.sendCommand('Network.emulateNetworkConditions', { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await t.js('E2K.updateNet();');
 }
+// Every piece of text in the article on screen (not only what shows): its color against what's behind it.
+const CONTRAST = `
+        const parse = (c) => { const m = /rgba?\\(([\\d.]+), ([\\d.]+), ([\\d.]+)(?:, ([\\d.]+))?\\)/.exec(c); return m && { r: m[1] / 255, g: m[2] / 255, b: m[3] / 255, a: m[4] == null ? 1 : +m[4] }; };
+        const lin = (v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        const L = (c) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+        const bgOf = (el) => { const layers = []; for (let e = el; e; e = e.parentElement) { const b = parse(getComputedStyle(e).backgroundColor); if (b && b.a > 0) { layers.push(b); if (b.a >= 0.95) break; } }
+          let c = { r: 1, g: 1, b: 1 }; for (const b of layers.reverse()) c = { r: b.r * b.a + c.r * (1 - b.a), g: b.g * b.a + c.g * (1 - b.a), b: b.b * b.a + c.b * (1 - b.a) }; return c; };
+        const root = document.querySelector('.content.article');
+        const seen = new Set(), bad = [];
+        const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let n = 0;
+        while (w.nextNode()) {
+          const el = w.currentNode.parentElement;
+          if (!el || seen.has(el) || !w.currentNode.textContent.trim() || el.closest('.mwe-math-element, svg, style, script')) continue;
+          seen.add(el);
+          if (!el.offsetParent && getComputedStyle(el).position !== 'fixed') continue;
+          const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || +cs.opacity === 0) continue;
+          const fg = parse(cs.color), bg = bgOf(el); if (!fg) continue;
+          const a = L(fg), b = L(bg), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          n++;
+          if (ratio < 3) bad.push({ ratio: +ratio.toFixed(2), text: w.currentNode.textContent.trim().slice(0, 40), el: el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : ''), fg: cs.color, bg: getComputedStyle(el).backgroundColor });
+        }
+        bad.sort((x, y) => x.ratio - y.ratio);
+        return { n, bad: bad.length, worst: bad.slice(0, 6), recolored: document.querySelectorAll('.content.article [data-dk]').length };`;
 const libFiles = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
 
 // Waits for a download to show progress, then calls act(); returns false if it finished before that (a very fast
@@ -1507,6 +1531,79 @@ module.exports = [
     },
   },
   {
+    name: 'lang-downloads', group: 'Languages', title: 'Download for Offline in each language: kept in its language, with its pictures, and read back with no internet',
+    route: 'home',
+    async run(t) {
+      const LIST = ['es:Fobos (satélite)', 'fr:Phobos (lune)', 'it:Fobos (astronomia)', 'pt:Fobos (satélite)', 'de:Phobos (Mond)'];
+      const kept = [];
+      for (const ref of LIST) {
+        const lang = ref.slice(0, 2);
+        const dl = await t.js(`return await window.e2k.saved.download(${JSON.stringify(ref)}, {});`);
+        if (t.check(`${lang}: downloads, with its pictures`, dl.ok && dl.entry.title.startsWith(lang + ':') && dl.entry.pictures >= 1, JSON.stringify(dl).slice(0, 220))) kept.push(dl.entry.title);
+        const cats = await t.js(`return (await Wiki.categories(${JSON.stringify(ref)})).map((c) => c.name);`);
+        t.check(`${lang}: its categories can be listed, for Download a Category`, cats.length > 0 && cats.every((c) => c.startsWith(lang + ':')), cats.join(' | '));
+      }
+      await t.js('window.e2k.net.setOffline(true); E2K.updateNet();');
+      const count = await t.countNetwork();
+      for (const ref of kept) {
+        const lang = ref.slice(0, 2), title = ref.slice(3);
+        await t.js(`E2K.openArticle(${JSON.stringify(ref)});`);
+        const ok = await t.waitFor(`[...document.querySelectorAll(".band.article h1")].at(-1)?.textContent === ${JSON.stringify(title)} && document.querySelector(".content.article .text")?.lang === "${lang}" && document.querySelectorAll(".content.article .text p").length > 2`, 15000);
+        await t.sleep(900);
+        const m = await t.js('const c = document.querySelector(".content.article"), im = [...c.querySelectorAll("img")].filter((x) => !x.loading || x.complete); return { pics: im.filter((x) => x.naturalWidth > 0).length, broken: im.filter((x) => x.complete && !x.naturalWidth && x.offsetParent).length, tag: document.querySelector(".lgtag")?.textContent, lang: E2KLang.nameOf(document.querySelector(".content.article .text").lang), text: c.innerText.length };');
+        t.check(`${lang}: opens offline, marked ${m.lang}, with its pictures`, ok && m.pics > 0 && !m.broken && m.tag === m.lang && m.text > 1500, JSON.stringify(m));
+      }
+      const net = count();
+      t.check('Nothing came from the internet', net.n === 0, net.urls.join(' '));
+      await t.js('E2K.go("myarticles/downloaded");');
+      t.check('All five are in Downloaded, without prefixes', await t.waitFor('document.querySelectorAll(".myart .mrow").length === 5', 8000) && !(await t.js('return /\\b(es|fr|de|it|pt):/.test(document.querySelector(".myart").innerText);')));
+      await t.sleep(600); await t.shot('downloaded');
+      await t.js('window.e2k.net.setOffline(false); E2K.updateNet();');
+    },
+  },
+  // Manual sweeps, one for each language (npm run test:app -- --only lang-sweep-es; a few minutes each): the same kinds of
+  // articles as reading-sweep, found through the English ones' links to other languages.
+  ...['es', 'fr', 'de', 'it', 'pt'].map((lang) => ({
+    name: `lang-sweep-${lang}`, group: 'Languages', title: `Many kinds of articles in ${lang}: nothing too wide, no leftover template text or closing sections, links in the same language, readable on the dark page`, manual: true,
+    route: 'home', size: '1280x860', env: { E2K_TEST_TIMEOUT: '1500000' },
+    async run(t) {
+      const SUBJECTS = process.env.E2K_SWEEP ? process.env.E2K_SWEEP.split('|') : ['Periodic table', 'Pythagorean theorem', 'Photosynthesis', 'Caffeine', 'Tiger', '2022 FIFA World Cup', 'List of countries and dependencies by population', 'Chicago', 'Geologic time scale', 'Python (programming language)', 'London Underground', 'Climate change', 'Albert Einstein', 'Japanese language', 'Arabic alphabet', 'Mona Lisa', 'Chess', 'Flag of the United States', 'Mercury (planet)', 'Symphony No. 5 (Beethoven)', 'DNA', 'Hurricane Katrina', 'Ancient Egypt', 'The Beatles', 'France', 'Titanic'];
+      await t.js(`localStorage.setItem("e2k.wikiLang", ${JSON.stringify(JSON.stringify(lang))}); E2K.applyPrefs();`);
+      const page = (c) => t.js(`localStorage.setItem('e2k.readingPage', ${JSON.stringify(JSON.stringify(c))}); E2K.applyPrefs(); await new Promise((r) => setTimeout(r, 400));`);
+      for (const en of SUBJECTS) {
+        let ref = '';
+        for (let k = 0; k < 3 && !ref; k++) { ref = await t.js(`return (await Wiki.versions(${JSON.stringify(en)}).catch(() => ({}))).${lang} || '';`); if (!ref) await t.sleep(3000); }
+        if (!ref) { t.skip(`${en}`, 'no article in this language'); continue; }
+        await page('light');
+        await t.js(`E2K.openArticle(${JSON.stringify(ref)});`);
+        const ok = await t.waitFor('E2K.route && document.querySelector(".content.article .text")?.lang === "' + lang + '" && document.querySelectorAll(".content.article .text p, .content.article .text table").length > 1 && JSON.parse(localStorage.getItem("e2k.history") || "[]")[0]?.t && !document.querySelector(".content.article .loading")', 40000);
+        if (!t.check(`${ref}: opens`, ok)) continue;
+        await t.sleep(2200);
+        const m = await t.js(`const c = document.querySelector('.content.article'), x = c.querySelector('.text'), R = E2KLang.rules('${lang}');
+          const right = c.getBoundingClientRect().left + c.clientWidth;
+          const wide = c.scrollWidth > c.clientWidth + 1 ? [...x.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); if (r.right <= right + 1 || !r.width) return false; for (let p = e.parentElement; p && p !== c; p = p.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(p).overflowX)) return false; return true; }).slice(0, 2).map((e) => e.outerHTML.slice(0, 160)) : [];
+          const text = x.innerText, facts = [...document.querySelectorAll('.facts .r')].map((r) => [...r.children].map((k) => k.textContent));
+          const links = [...x.querySelectorAll('a[data-title]')].map((a) => a.dataset.title);
+          const left = ['\\\\{\\\\{', '\\\\}\\\\}', '\\\\[\\\\[', 'noicon', '\\\\|thumb', 'mw-parser-output', 'TemplateStyles', 'Lua error', 'Erro', 'Error de', '\\\\( ?\\\\)'].filter((p) => p !== 'Erro' && !x.querySelector('pre, code') && new RegExp('(^|\\\\s)[^\\\\n]{0,20}' + p).test(text)).map((p) => (text.match(new RegExp('.{0,30}' + p + '.{0,30}')) || [p])[0]);
+          const ends = [...x.querySelectorAll('h2')].map((h) => h.textContent.trim()).slice(-4);
+          return { over: c.scrollWidth - c.clientWidth, wide, left, facts: facts.length - 2, odd: facts.filter(([k, v]) => /\\[[^\\d\\]]{3,}\\]|^[;:,]|[{}|]{2}/.test(k + ' ' + v)).slice(0, 3), links: links.length, wrong: links.filter((l) => E2KLang.of(l) !== '${lang}').length, skip: links.filter((l) => R.SKIP.test(E2KLang.show(l))).slice(0, 4), ends, drop: ends.filter((e) => R.DROP.test(e)), empty: [...x.querySelectorAll('h2')].filter((h) => { let n = h.closest('section'); return n && n.querySelector('h2') === h && !n.querySelector('img, table, video, audio, .aslot, .vslot') && n.textContent.trim() === h.textContent.trim(); }).map((h) => h.textContent), rel: [...document.querySelectorAll('.rail .lnk.sub')].map((e) => e.textContent), media: document.querySelectorAll('.mbox .mt').length };`);
+        const title = ref.slice(3);
+        t.check(`${title}: nothing wider than the page`, m.over <= 1, m.over + ' ' + m.wide.join(' '));
+        t.check(`${title}: no leftover template text`, !m.left.length && !m.odd.length, JSON.stringify([m.left, m.odd]));
+        t.check(`${title}: links stay in ${lang}, none to help or file pages`, m.links > 10 && !m.wrong && !m.skip.length, `${m.links} ${m.wrong} ${m.skip}`);
+        t.check(`${title}: no closing or empty sections`, !m.drop.length && !m.empty.length, `last: ${m.ends.join(' | ')}; empty: ${m.empty.join(' | ')}`);
+        t.check(`${title}: related articles, not dates`, m.rel.length > 2 && !m.rel.some((x) => /^\d+$|^\d{1,2}\.? \p{Ll}|^\d{4} \p{Ll}/u.test(x)), m.rel.join(' | '));
+        t.check(`${title}: ${m.facts} facts, ${m.media} media`, true);
+        const light = await t.js(CONTRAST);
+        await t.shot('light-' + en.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 30));
+        await page('dark');
+        const dark = await t.js(CONTRAST);
+        t.check(`${title}: as readable on the dark page`, dark.bad <= light.bad + Math.max(2, Math.ceil(light.bad * 0.25)), `light ${light.bad}, dark ${dark.bad} of ${dark.n}. ${JSON.stringify(dark.worst.slice(0, 3))}`);
+      }
+      await page('light');
+    },
+  })),
+  {
     name: 'lang-fits', group: 'Languages', title: 'The language button, menu, and label in every theme at the narrowest window, beside the longest connection text',
     route: 'article/de%3AMond',
     async run(t) {
@@ -1913,6 +2010,45 @@ module.exports = [
     },
   },
   {
+    name: 'lang-facts', group: 'Languages', title: 'Fact boxes in other languages become Quick facts, and none is left in the introduction',
+    route: 'home',
+    async run(t) {
+      // [article, a fact it must have, a value that must be one fact by itself]
+      const LIST = [['fr:Tigre', 'Ordre', 'Carnivora'], ['fr:The Beatles', "Pays d'origine", 'Royaume-Uni'], ['fr:France', 'Devise', 'Liberté'], ['fr:La Joconde', 'Artiste', 'Vinci'],
+        ['de:London Underground', 'Stadt', 'London'], ['de:Tiger', 'Ordnung', 'Raubtiere'], ['de:Titanic (Schiff)', 'Schiffstyp', 'Passagier'], ['pt:Cafeína', 'CAS', '58-08-2'], ['it:Chicago', 'Stato', 'Stati Uniti']];
+      for (const [ref, key, value] of LIST) {
+        await t.js(`E2K.openArticle(${JSON.stringify(ref)});`);
+        const title = ref.slice(3);
+        await t.waitFor(`document.querySelector(".band.article h1")?.textContent === ${JSON.stringify(title)} && document.querySelectorAll(".content.article .text p").length > 5`, 40000);
+        const r = await t.js('return { facts: [...document.querySelectorAll(".facts .r")].map((x) => [...x.children].map((c) => c.textContent)), left: [...document.querySelectorAll(".content.article .text .infobox")].filter((b) => { const h2 = document.querySelector(".content.article .text h2"); return !h2 || (b.compareDocumentPosition(h2) & 4); }).length };');
+        const f = r.facts.find((x) => x[0] === key);
+        t.check(`${ref}: "${key}" is a quick fact`, !!f && f[1].includes(value), JSON.stringify(r.facts).slice(0, 700));
+        t.check(`${ref}: no fact box is left in the introduction`, r.left === 0, r.left);
+        await t.shot(ref.replace(/\W+/g, '-'));
+        await t.sleep(1200);
+      }
+    },
+  },
+  {
+    name: 'reading-boxes', group: 'Reading', title: 'Sound boxes ("Listen") and galleries on the dark and sepia pages: dark boxes, readable links',
+    route: 'home',
+    async run(t) {
+      for (const [title, sel] of [['The Beatles', '.sounds'], ['Flag of the United States', 'ul.gallery']]) {
+        await t.js(`E2K.openArticle(${JSON.stringify(title)});`);
+        await t.waitFor(`document.querySelector(".band.article h1")?.textContent === ${JSON.stringify(title)} && document.querySelectorAll(".content.article .text p").length > 10`, 40000);
+        if (!(await t.js(`return !!document.querySelector(".content.article .text ${sel}");`))) { t.skip(title, 'has no ' + sel + ' now'); continue; }
+        for (const page of ['dark', 'sepia']) {
+          await t.js(`localStorage.setItem('e2k.readingPage', '"${page}"'); E2K.applyPrefs(); document.querySelector(".content.article .text ${sel}").scrollIntoView({ block: "center" });`);
+          await t.sleep(1800); await t.shot(`${page}-${title.replace(/ /g, '-')}`);
+          const r = await t.js(CONTRAST);
+          const mine = r.worst.filter((w) => /gallery|adesc|^a$|h6/.test(w.el) && w.text !== 'Quick facts');
+          t.check(`${title}, ${page}: its ${sel} and links are readable`, !mine.length, JSON.stringify(mine));
+        }
+      }
+      await t.js("localStorage.setItem('e2k.readingPage', '\"light\"'); E2K.applyPrefs();");
+    },
+  },
+  {
     // A long, manual sweep (run it with --only reading-sweep): many kinds of articles in each page color. In every one,
     // the contrast of all the article's text is measured, on the light page and then dark and sepia; text that's hard
     // to read only on the new pages is listed. Screenshots at each article's trickiest place, for a person to look at.
@@ -1967,29 +2103,7 @@ module.exports = [
           c.scrollTop = 0; if (el) c.scrollTop = el.getBoundingClientRect().top - c.getBoundingClientRect().top - 70; await new Promise((r) => setTimeout(r, 900)); return !!el;`);
       }
       // Every piece of text in the article (not only what's on screen): its color against what's behind it.
-      const scan = () => t.js(`
-        const parse = (c) => { const m = /rgba?\\(([\\d.]+), ([\\d.]+), ([\\d.]+)(?:, ([\\d.]+))?\\)/.exec(c); return m && { r: m[1] / 255, g: m[2] / 255, b: m[3] / 255, a: m[4] == null ? 1 : +m[4] }; };
-        const lin = (v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-        const L = (c) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
-        const bgOf = (el) => { const layers = []; for (let e = el; e; e = e.parentElement) { const b = parse(getComputedStyle(e).backgroundColor); if (b && b.a > 0) { layers.push(b); if (b.a >= 0.95) break; } }
-          let c = { r: 1, g: 1, b: 1 }; for (const b of layers.reverse()) c = { r: b.r * b.a + c.r * (1 - b.a), g: b.g * b.a + c.g * (1 - b.a), b: b.b * b.a + c.b * (1 - b.a) }; return c; };
-        const root = document.querySelector('.content.article');
-        const seen = new Set(), bad = [];
-        const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        let n = 0;
-        while (w.nextNode()) {
-          const el = w.currentNode.parentElement;
-          if (!el || seen.has(el) || !w.currentNode.textContent.trim() || el.closest('.mwe-math-element, svg, style, script')) continue;
-          seen.add(el);
-          if (!el.offsetParent && getComputedStyle(el).position !== 'fixed') continue;
-          const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || +cs.opacity === 0) continue;
-          const fg = parse(cs.color), bg = bgOf(el); if (!fg) continue;
-          const a = L(fg), b = L(bg), ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-          n++;
-          if (ratio < 3) bad.push({ ratio: +ratio.toFixed(2), text: w.currentNode.textContent.trim().slice(0, 40), el: el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : ''), fg: cs.color, bg: getComputedStyle(el).backgroundColor });
-        }
-        bad.sort((x, y) => x.ratio - y.ratio);
-        return { n, bad: bad.length, worst: bad.slice(0, 6), recolored: document.querySelectorAll('.content.article [data-dk]').length };`);
+      const scan = () => t.js(CONTRAST);
       const summary = [];
       for (const [title, sel, what] of ARTICLES) {
         await setPrefs('light');
