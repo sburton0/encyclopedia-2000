@@ -2339,6 +2339,48 @@ module.exports = [
     },
   },
   {
+    // Manual (about 1.1 GB from Kiwix; deleted afterward): npm run test:app -- --only library-real
+    name: 'library-real', group: 'Offline library', title: 'A real library in another language: Portuguese Essentials, text only, downloaded with the walkthrough and read offline', manual: true,
+    route: 'home', env: { E2K_TEST_TIMEOUT: '3600000' },
+    setup: () => { const dir = path.join(os.tmpdir(), 'e2k-library-real'); fs.mkdirSync(dir, { recursive: true }); return { library: { dir } }; },
+    after: () => fs.rmSync(path.join(os.tmpdir(), 'e2k-library-real'), { recursive: true, force: true }),
+    async run(t) {
+      const press = async (q) => { await t.js(`${label(q)}.click();`); await t.sleep(400); };
+      await t.js('localStorage.setItem("e2k.wikiLang", "\\"pt\\""); E2K.applyPrefs();');
+      await openLibrary(t);
+      await catalogIn(t, 'pt:top_nopic');
+      await press('Next ›');
+      await t.js('document.querySelector(".wz .im input").click();');
+      await press('Next ›'); await t.shot('folder');
+      await press('Download');
+      const began = Date.now();
+      await whenPartway(t); await t.sleep(5000); await t.shot('downloading');
+      const s = await waitInstalled(t, 3500000);
+      if (!t.check('It downloads and opens', s.current?.pack === 'pt:top_nopic' && s.open?.lang === 'pt', JSON.stringify(s.download || s.current))) return;
+      t.check('How long it took, and its articles', s.open.articles > 1000, `${Math.round((Date.now() - began) / 1000)} s; ${s.open.articles} articles; ${s.current.size} bytes`);
+      await press('Go Offline Now');
+      t.check('Home has a discovery from it', await t.waitFor('(document.querySelector(".home .disc p")?.textContent || "").length > 60', 30000), await t.js('return document.querySelector(".home .disc")?.innerText || "";'));
+      await t.shot('home');
+      for (const q of ['buraco negro', 'são paulo', 'água', 'lua', 'segunda guerra mundial']) {
+        const r = await t.js(`return (await Wiki.searchTitles(${JSON.stringify(q)})).pages.map((p) => p.ref);`);
+        t.check(`Search: ${q}`, r.length && r[0].toLowerCase() === 'pt:' + q, r.join(' | '));
+      }
+      for (const a of ['Lua', 'São Paulo (cidade)', 'Albert Einstein', 'Brasil']) {
+        await t.js(`E2K.openArticle(${JSON.stringify('pt:' + a)});`);
+        const ok = await t.waitFor('document.querySelectorAll(".content.article .text p").length > 5 && document.querySelector(".content.article .text").lang === "pt"', 15000);
+        await t.sleep(1200);
+        const m = await t.js('const x = document.querySelector(".content.article .text"); return { h1: [...document.querySelectorAll(".page h1")].at(-1)?.textContent, p: x?.querySelectorAll("p").length, h2: [...(x?.querySelectorAll("h2") || [])].map((e) => e.textContent.trim()).slice(-3), links: x?.querySelectorAll("a[data-title]").length, facts: document.querySelectorAll(".facts .r").length, blank: [...(x?.querySelectorAll("img") || [])].filter((i) => /^data:image.svg/.test(i.src)).length };');
+        t.check(`Article: ${a}`, ok && m.links > 10 && !m.blank, JSON.stringify(m));
+        await t.shot(a.replace(/\W/g, '-'));
+      }
+      const link = await t.js('const a = document.querySelector(".content.article .text a[data-title]"); a.click(); return a.dataset.title;');
+      t.check('A link in an article is to a Portuguese article', /^pt:/.test(link), link);
+      await t.js('E2K.go("explore");');
+      t.check('Browse fills with its articles', await t.waitFor('document.querySelectorAll(".page .card").length >= 6', 20000));
+      await t.sleep(1500); await t.shot('browse');
+    },
+  },
+  {
     name: 'library-file-language', group: 'Offline library', title: 'A German file of the user\'s own is recognized; one in another language is refused, with the languages it can be',
     route: 'home',
     async run(t) {
