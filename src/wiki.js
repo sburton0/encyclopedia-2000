@@ -198,31 +198,52 @@ window.Wiki = (() => {
   // ---------- Home and the almanac offline ----------
   // Offline (or in Offline mode, or when Wikipedia can't be reached), Home's feeds come from the library's picks for
   // the day and the "On this day" highlights saved with the app (data/onthisday.js, loaded when first needed), in the
-  // same shapes as Wikipedia's. An event links to its article only if the library has it (the highlights are in English, so
-  // only an English library does).
-  let saved;
-  const savedDays = () => saved || (saved = new Promise((resolve) => {
-    if (window.E2K_ONTHISDAY) return resolve(window.E2K_ONTHISDAY);
+  // same shapes as Wikipedia's. They're in the library's language, or without a library in the chosen one. An event links to
+  // its article only if the library has it.
+  const saved = {};
+  const savedDays = (lang) => saved[lang] || (saved[lang] = new Promise((resolve) => {
     const s = document.createElement('script');
-    s.src = 'data/onthisday.js';
-    s.onload = () => resolve(window.E2K_ONTHISDAY || null);
-    s.onerror = () => { saved = null; resolve(null); };
+    s.src = `data/onthisday${lang === 'en' ? '' : '-' + lang}.js`;
+    s.onload = () => resolve(window.E2K_ONTHISDAY?.[lang] || null);
+    s.onerror = () => { delete saved[lang]; resolve(null); };
     document.head.append(s);
   }));
-  async function savedDay(date) {
-    const d = await savedDays(), rows = (d && d.days[`${pad(date.getMonth() + 1)}-${pad(date.getDate())}`]) || [];
-    const has = (await library()) && libLang === 'en';
+  const offlineLang = async (lang) => ((await library()) ? libLang : lang);
+  async function savedDay(date, lang) {
+    const d = await savedDays(lang), rows = (d && d.days[`${pad(date.getMonth() + 1)}-${pad(date.getDate())}`]) || [];
+    const has = (await library()) && libLang === lang;
     return Promise.all(rows.map(async ([year, text, title]) => {
       const found = has && title ? await lib.find(title).catch(() => null) : null;
       return { year, text, pages: found ? [{ title: found.title, titles: { normalized: found.title } }] : [] };
     }));
   }
-  async function offlineFeatured(date) {
+  async function offlineFeatured(date, chosen) {
+    const lang = await offlineLang(chosen);
     const key = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
     const pick = (await library()) ? await lib.daily(key).catch(() => null) : null;
     const tfa = pick && pick.disc ? await libSummary(pick.disc).catch(() => null) : null;
+    if (tfa) tfa.ref = libRef(pick.disc.title);
     const image = pick && pick.pic ? { title: pick.pic.title, ref: libRef(pick.pic.title), fromLibrary: true, thumbnail: { source: pick.pic.src } } : null;
-    return { offline: true, tfa, image, onthisday: await savedDay(date) };
+    return feedIn(lang)({ offline: true, tfa, image, onthisday: await savedDay(date, lang) });
+  }
+  // A day's feed in one language: every article in it gets the name the app keeps it by ("de:Mond"), and an event starts
+  // with a capital (French Wikipedia's don't).
+  const feedIn = (lang) => (d) => {
+    const name = (p) => { if (p && !p.ref) p.ref = E2KLang.ref(lang, p.titles?.normalized || p.title); };
+    name(d.tfa);
+    for (const k of ['onthisday', 'selected', 'events', 'births', 'deaths', 'holidays']) {
+      for (const o of d[k] || []) {
+        o.text = String(o.text || '').replace(/^\p{Ll}/u, (c) => c.toLocaleUpperCase(lang));
+        (o.pages || []).forEach(name);
+      }
+    }
+    return { ...d, lang };
+  };
+  // A few dates have no highlights in Spanish and Italian: five of that date's events, spread over the years, stand in.
+  async function almanac(d, date, lang) {
+    if (d.onthisday?.length) return d;
+    const all = (await get(`${E2KLang.host(lang)}/api/rest_v1/feed/onthisday/events/${pad(date.getMonth() + 1)}/${pad(date.getDate())}`).catch(() => ({}))).events || [];
+    return { ...d, onthisday: all.length <= 5 ? all : Array.from({ length: 5 }, (_, i) => all[Math.floor(i * all.length / 5)]) };
   }
   async function feed(online, offline) {
     if (offlineMode() || !connected()) return offline();
@@ -244,10 +265,20 @@ window.Wiki = (() => {
     libraryOnly,
     sharpen,
     connected,
-    featured: (date) => feed(() => get(`${BASE}/api/rest_v1/feed/featured/${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())}`),
-      () => offlineFeatured(date)),
-    onThisDay: (date, type = 'all') => feed(() => get(`${BASE}/api/rest_v1/feed/onthisday/${type}/${pad(date.getMonth() + 1)}/${pad(date.getDate())}`),
-      async () => ({ offline: true, selected: await savedDay(date) })),
+    // (In the chosen language, unless another is asked for: activities ask for English.)
+    featured: (date, lang = E2KLang.chosen()) => feed(() => get(`${E2KLang.host(lang)}/api/rest_v1/feed/featured/${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())}`).then((d) => almanac(d, date, lang)).then(feedIn(lang)),
+      () => offlineFeatured(date, lang)),
+    // An article for Today's discovery where the feed has none (only the English and German Wikipedias' name one): one of
+    // that Wikipedia's featured articles, from the list saved with the app; another each day, the same all day.
+    async discovery(date, lang = E2KLang.chosen()) {
+      const titles = lib ? await lib.featuredOn(lang, `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`).catch(() => []) : [];
+      for (const t of titles) {   // (the next one, if an article has been deleted since)
+        try { const s = await get(`${E2KLang.host(lang)}/api/rest_v1/page/summary/${enc(t)}?redirect=true`); if (s.extract) return { ...s, ref: E2KLang.ref(lang, s.titles?.normalized || s.title) }; } catch (e) { if (e.status !== 404) return null; }
+      }
+      return null;
+    },
+    onThisDay: (date, type = 'all', lang = '') => feed(() => get(`${E2KLang.host(lang || E2KLang.chosen())}/api/rest_v1/feed/onthisday/${type}/${pad(date.getMonth() + 1)}/${pad(date.getDate())}`).then(feedIn(lang || E2KLang.chosen())),
+      async () => { const l = lang || await offlineLang(E2KLang.chosen()); return feedIn(l)({ offline: true, selected: await savedDay(date, l) }); }),
     summary: (ref) => article(ref, () => get(`${at(ref).base}/api/rest_v1/page/summary/${enc(at(ref).title)}?redirect=true`), libSummary, savedSummary),
     // If the article service keeps failing, the same article (the same kind of page) from Wikipedia's other one.
     html: (ref) => article(ref, () => get(`${at(ref).base}/api/rest_v1/page/html/${enc(at(ref).title)}?redirect=true`, 'text').catch((e) => {

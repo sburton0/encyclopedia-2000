@@ -125,6 +125,8 @@ Animal Sounds' recordings and pictures (`src/activities/animals/`, with the cred
 | `src/games/passport.js`, `src/games/passport.css`, `src/games/passport-data.js`, `src/games/flags/` | Passport, the flag and capitals game, and its data |
 | `src/activities/animal-sounds.js`, `src/activities/animal-sounds.css`, `src/activities/animal-sounds-data.js`, `src/activities/animals/` | Animal Sounds and its recordings and pictures |
 | `src/world/facts-data.js`, `src/world/flags/`, `tools/make-world-facts.mjs` | World Explorer's saved facts, summaries, and territory flags (`npm run world-facts`) |
+| `src/data/featured*.json`, `tools/make-featured.mjs` | The titles of each Wikipedia's featured articles, for Today's discovery (`npm run offline-data`) |
+| `src/data/onthisday*.js`, `tools/make-onthisday.mjs` | "On this day" highlights in each language, for the almanac and the Timeline offline (`npm run offline-data`) |
 | `src/data/birthdays.js`, `tools/make-birthdays.mjs` | The Day You Were Born's saved birthdays (`npm run offline-data`) |
 | `src/activities/lifelines-data.js`, `src/activities/lifelines/`, `tools/make-lifelines.mjs` | Lifelines' saved sets and portraits (`npm run offline-data`) |
 | `tools/make-animals.mjs` | Builds Animal Sounds' data (`npm run animals`) |

@@ -1355,6 +1355,96 @@ module.exports = [
     },
   },
   {
+    name: 'lang-home', group: 'Languages', title: 'Home, today\'s featured article, the Timeline, and Media in each language, redrawn as soon as another is chosen; activities stay in English',
+    route: 'home',
+    async run(t) {
+      const choose = (c) => t.js(`localStorage.setItem("e2k.wikiLang", ${JSON.stringify(JSON.stringify(c))}); E2K.applyPrefs(); await new Promise((r) => setTimeout(r, 200));`);
+      const READY = (l) => `document.querySelector(".home .disc p")?.lang === "${l}" && document.querySelector(".home .disc p").textContent.length > 60 && document.querySelector(".home .alm .list")?.lang === "${l}" && document.querySelectorAll(".home .ev").length > 1`;
+      await t.waitFor('document.querySelectorAll(".home .ev").length > 1', 30000);
+      const titles = new Set();
+      for (const lang of ['es', 'fr', 'de', 'it', 'pt']) {
+        await choose(lang);   // Home is on screen: it changes by itself
+        if (!t.check(`${lang}: Home redraws, with a discovery and an almanac in ${lang}`, await t.waitFor(READY(lang), 30000), await t.js('return document.querySelector(".home .disc")?.innerText + " / " + document.querySelector(".home .alm .list")?.lang;'))) continue;
+        const m = await t.js('const d = document.querySelector(".home .disc"), c = document.querySelector(".home .dialcap span"); return { t: d.querySelector("b").textContent, small: [...document.querySelectorAll(".home .ev div")].filter((x) => /^\\p{Ll}/u.test(x.textContent)).length, cap: c.textContent, capLang: c.lang, over: d.scrollWidth > d.clientWidth + 1 };');
+        titles.add(m.t);
+        t.check(`${lang}: no language prefix, no event starting in lower case, nothing too wide`, !/^(es|fr|de|it|pt):/.test(m.t) && !m.small && !m.over, JSON.stringify(m));
+        t.check(`${lang}: the picture's caption is marked with its own language`, m.cap && [lang, 'en'].includes(m.capLang), `${m.capLang}: ${m.cap}`);
+        await t.sleep(700); await t.shot(`home-${lang}`);
+        const again = await t.js(`const a = await Wiki.discovery(new Date(), "${lang}"), b = await Wiki.discovery(new Date(), "${lang}"), c = await Wiki.discovery(new Date(Date.now() + 864e5), "${lang}"); return [a?.ref, b?.ref, c?.ref];`);
+        t.check(`${lang}: the same discovery all day, another tomorrow`, again[0] && again[0].startsWith(lang + ':') && again[0] === again[1] && again[2] && again[2] !== again[0], again.join(' | '));
+      }
+      t.check('Each language has its own discovery', titles.size === 5, [...titles].join(' | '));
+      // Portuguese is chosen now.
+      await t.js('E2K.command("featured");');
+      const shown = [...titles].at(-1);
+      t.check('Today\'s Featured Article opens the one on Home', await t.waitFor(`document.querySelector(".content.article .text")?.lang === "pt" && document.querySelector(".band.article h1")?.textContent === ${JSON.stringify(shown)}`, 30000), shown);
+      await t.js('E2K.go("onthisday");');
+      t.check('pt: the Timeline is in Portuguese, with births and deaths', await t.waitFor('document.querySelector(".text .tl")?.lang === "pt" && document.querySelectorAll(".tl-item").length > 1 && [...document.querySelectorAll(".rail")].some((x) => /Births/.test(x.innerText))', 30000));
+      await t.shot('timeline-pt');
+      await t.js('document.querySelector("button.tl-item").click();');
+      t.check('…and an event opens its Portuguese article', await t.waitFor('document.querySelector(".content.article .text")?.lang === "pt" && document.querySelector(".content.article .text p")', 30000));
+      await t.js('E2K.go("onthisday");');
+      await t.waitFor('document.querySelector(".text .tl")?.lang === "pt"', 30000);
+      await choose('it');
+      t.check('it: the Timeline redraws in Italian, and doesn\'t promise births and deaths it hasn\'t got', await t.waitFor('document.querySelector(".text .tl")?.lang === "it" && [...document.querySelectorAll(".band .desc")].some((x) => x.textContent === "Events from across history")', 30000));
+      await t.js('E2K.go("gallery");'); await choose('de');
+      t.check('de: the Picture of the Day\'s caption is in German', await t.waitFor('document.querySelector(".potd .desc")?.lang === "de"', 30000), await t.js('return document.querySelector(".potd .desc")?.outerHTML;'));
+      await t.shot('picture-de');
+      await t.js('E2K.go("gallery/video");');
+      t.check('de: Media of the Day has captions', await t.waitFor('document.querySelector(".motd .desc")?.textContent.length > 5 && ["de", "en"].includes(document.querySelector(".motd .desc").lang)', 40000), await t.js('return document.querySelector(".motd .desc")?.outerHTML;'));
+      const bare = await t.js('return (await Wiki.featured(new Date(2026, 8, 14), "es")).onthisday.map((o) => o.year + " " + o.text.slice(0, 40));');
+      t.check('es: a date without highlights (September 14) has events instead', bare.length >= 3, bare.join(' | '));
+      const act = await t.js('const r = await Wiki.onThisDay(new Date(), "selected", "en"); return [r.lang, r.selected[0].text, r.selected[0].pages[0]?.ref];');
+      t.check('What activities ask for is still English', act[0] === 'en' && !/^de:/.test(act[2]), act.join(' | '));
+      await choose('en'); await t.js('E2K.go("home");');
+      t.check('Back to English', await t.waitFor(READY('en'), 30000));
+    },
+  },
+  {
+    name: 'lang-home-offline', group: 'Languages', title: 'Offline without a library: the almanac and the Timeline in the chosen language, from what\'s saved with the app',
+    route: 'home',
+    async run(t) {
+      await noNet(t, true);
+      t.check('Nothing comes from Wikipedia', await t.js('return !Wiki.connected() && (await Wiki.onThisDay(new Date())).offline === true;'));
+      const WORDS = { es: /\b(el|la|los|de|en)\b/, fr: /\b(le|la|les|de|des|en)\b/, de: /\b(der|die|das|den|in|wird)\b/, it: /\b(il|la|di|del|in)\b/, pt: /\b(o|a|de|do|em)\b/, en: /\b(the|of|in|and)\b/ };
+      for (const [lang, words] of Object.entries(WORDS)) {
+        await t.js(`localStorage.setItem("e2k.wikiLang", ${JSON.stringify(JSON.stringify(lang))}); E2K.applyPrefs(); E2K.go("home");`);
+        const ok = await t.waitFor(`document.querySelector(".home .alm .list")?.lang === "${lang}" && document.querySelectorAll(".home .ev").length > 0`, 15000);
+        const text = await t.js('return [...document.querySelectorAll(".home .ev div")].map((x) => x.textContent).join(" ");');
+        t.check(`${lang}: the almanac`, ok && words.test(text), text.slice(0, 160));
+        const days = await t.js('let few = []; for (let d = 0; d < 366; d++) { const x = new Date(2024, 0, 1 + d), r = await Wiki.onThisDay(x); if (!r.selected.length) few.push(x.toDateString()); } return few;');
+        t.check(`${lang}: every day of the year has something`, !days.length, days.join());
+      }
+      await t.js('localStorage.setItem("e2k.wikiLang", "\\"fr\\""); E2K.applyPrefs(); E2K.go("onthisday");');
+      t.check('The Timeline too', await t.waitFor('document.querySelector(".text .tl")?.lang === "fr" && document.querySelectorAll(".tl-item").length > 0', 15000));
+      await t.sleep(1000); await t.shot('timeline-fr');
+    },
+  },
+  {
+    name: 'lang-leftovers', group: 'Languages', title: 'Portuguese articles: no empty parentheses, no "[carece de fontes]", and no sideways scrolling',
+    route: 'article/pt%3ABrasil',
+    async run(t) {
+      for (const a of ['Brasil', 'Lua']) {
+        await t.js(`E2K.openArticle("pt:${a}");`);
+        if (!t.check(`${a} opens`, await t.waitFor(`document.querySelector(".band.article h1")?.textContent === "${a}" && document.querySelectorAll(".content.article .text p").length > 20`, 40000))) continue;
+        await t.sleep(2000);
+        const m = await t.js(`const x = document.querySelector(".content.article .text"), c = document.querySelector(".content.article");
+          const right = c.getBoundingClientRect().left + c.clientWidth;
+          const wide = [...x.querySelectorAll("*")].filter((e) => { const r = e.getBoundingClientRect(); if (r.right <= right + 1 || !r.width) return false; for (let p = e.parentElement; p && p !== c; p = p.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(p).overflowX)) return false; return true; }).slice(0, 4).map((e) => e.outerHTML.slice(0, 200) + " @" + Math.round(e.getBoundingClientRect().right - right));
+          return { paren: ([...x.querySelectorAll("p")].slice(0, 6).map((p) => p.textContent).join(" ").match(/.{30}\\(\\s*\\).{10}/) || [""])[0], mark: (c.innerText.match(/.{20}\\[carece.{10}/) || [""])[0], over: c.scrollWidth - c.clientWidth, wide };`);
+        if (a === 'Brasil') {
+          const map = await t.js('const m = document.querySelector(".content.article .lmap"); if (!m) return null; m.scrollIntoView({ block: "center" }); const i = m.querySelector("img").getBoundingClientRect(), r = m.getBoundingClientRect(); return { img: Math.round(i.width), box: Math.round(r.width) };');
+          t.check('Brasil: the map of its states keeps its size, so its labels fit', map && map.img === 600 && map.box === 600, JSON.stringify(map));
+          await t.sleep(2500); await t.shot('map');
+          t.check('Brasil: its sounds are named, not "noicon"', !(await t.js('return /noicon/i.test([...document.querySelectorAll(".rail")].at(-1).innerText);')));
+        }
+        t.check(`${a}: no empty parentheses`, !m.paren, m.paren);
+        t.check(`${a}: no "[carece de fontes]"`, !m.mark, m.mark);
+        t.check(`${a}: nothing wider than the page`, m.over <= 0, m.over + ' ' + m.wide.join('\n'));
+      }
+    },
+  },
+  {
     name: 'lang-fits', group: 'Languages', title: 'The language button, menu, and label in every theme at the narrowest window, beside the longest connection text',
     route: 'article/de%3AMond',
     async run(t) {

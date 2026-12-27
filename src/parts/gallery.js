@@ -47,7 +47,7 @@ E2KParts.gallery = (A) => {
       // Offline, each day's picture comes from an article in the offline library, not from Wikimedia Commons.
       holder.replaceChildren(
         h('figure', {}, h('img', { src: full, alt: caption, onclick: () => lightbox(full, caption) })),
-        h('div', { class: 'desc' }, caption),
+        h('div', { class: 'desc', lang: img.description?.lang }, caption),
         img.fromLibrary
           ? h('div', { class: 'credit' }, `${longDate(date)} · From your offline library`, bandBtn(`Read about ${img.title}`, () => openArticle(img.ref || img.title)))
           : h('div', { class: 'credit' },
@@ -97,24 +97,25 @@ E2KParts.gallery = (A) => {
   const mediaTileBg = (m) => (m.type === 'video' ? bg(m.thumb) : '');
 
   // Media of the Day: a video (now and then a sound) picked by Wikimedia Commons for each day.
+  // (Its caption is in the chosen language when someone has written one, otherwise English.)
   async function viewMotd(tabs, token) {
     const pg = shell({ title: 'Media of the Day', desc: 'A video or sound chosen each day by Wikimedia Commons', railTitle: 'This week', wide: true, tools: [tabs] });
     pg.text.append(loading('Loading videos…'));
     if (!mount(pg.root, token)) return;
     setCrumbs(['Media of the Day']);
     setStatus('Loading videos…', true);
-    const days = weekDays();
+    const days = weekDays(), langs = [...new Set([E2KLang.chosen(), 'en'])];
     const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const pages = await Wiki.commonsPages(days.flatMap((d) => [`Template:Motd/${ymd(d)}`, `Template:Motd/${ymd(d)} (en)`]));
+    const pages = await Wiki.commonsPages(days.flatMap((d) => [`Template:Motd/${ymd(d)}`, ...langs.map((l) => `Template:Motd/${ymd(d)} (${l})`)]));
     const week = days.map((d) => ({
       date: d,
       file: /\|\s*1=([^|}]+)/.exec(pages[`Template:Motd/${ymd(d)}`] || '')?.[1]?.trim(),
-      caption: wikiText(/\|\s*1=([\s\S]*?)\|\s*2=/.exec(pages[`Template:Motd/${ymd(d)} (en)`] || '')?.[1] || ''),
+      ...(langs.map((lang) => ({ lang, caption: wikiText(/\|\s*1=([\s\S]*?)\|\s*2=/.exec(pages[`Template:Motd/${ymd(d)} (${lang})`] || '')?.[1] || '') })).find((c) => c.caption) || { caption: '' }),
     })).filter((w) => w.file);
     if (!week.length) throw new Error('No media of the day available');
     const info = await Wiki.videoInfo(week.map((w) => 'File:' + w.file));
     if (!live(token)) return;
-    const items = week.filter((w) => info['File:' + w.file]).map((w) => playable('File:' + w.file, info['File:' + w.file], { date: w.date, caption: w.caption }));
+    const items = week.filter((w) => info['File:' + w.file]).map((w) => playable('File:' + w.file, info['File:' + w.file], { date: w.date, caption: w.caption, lang: w.lang }));
     if (!items.length) throw new Error('No media of the day available');
     const holder = h('div', { class: 'potd motd' });
     const tiles = items.map((m, i) => h('button', { onclick: () => show(i) },
@@ -124,7 +125,7 @@ E2KParts.gallery = (A) => {
     function show(i) {
       const m = items[i];
       holder.replaceChildren(inlinePlayer(m),
-        m.caption ? h('div', { class: 'desc' }, m.caption) : null,
+        m.caption ? h('div', { class: 'desc', lang: m.lang }, m.caption) : null,
         h('div', { class: 'credit' }, [longDate(m.date), m.credit.replace(/ · From Wikimedia Commons$/, '')].filter(Boolean).join(' · '),
           m.page ? bandBtn('View on Wikimedia Commons', () => window.e2k.openExternal(m.page), 'ext') : null));
       tiles.forEach((b, j) => b.classList.toggle('on', j === i));

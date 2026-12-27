@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('e2k', {
     showErrorLog: () => ipcRenderer.invoke('library:show-error-log'),
     random: () => ipcRenderer.invoke('library:random'),
     daily: (key) => ipcRenderer.invoke('library:daily', key),
+    featuredOn: (lang, key) => ipcRenderer.invoke('library:featured-on', lang, key),   // works without a library too
     state: () => ipcRenderer.invoke('library:state'),
     catalog: (lang) => ipcRenderer.invoke('library:catalog', lang),   // the packs in one language
     space: (pack) => ipcRenderer.invoke('library:space', pack),

@@ -24,7 +24,7 @@
     if (!cache.has(key)) {
       const date = new Date(2000, m - 1, d);
       // Offline, the saved birthdays and the date's saved highlights (for its events) stand in.
-      cache.set(key, Promise.all([Wiki.onThisDay(date, 'births'), Wiki.onThisDay(date, 'events')])
+      cache.set(key, Promise.all([Wiki.onThisDay(date, 'births', 'en'), Wiki.onThisDay(date, 'events', 'en')])
         .then(async ([b, e]) => (b.offline ? { offline: true, births: await savedBirths(m, d), events: e.selected || [] } : { births: b.births || [], events: e.events || [] }))
         .catch((err) => { cache.delete(key); throw err; }));
     }

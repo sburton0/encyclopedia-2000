@@ -226,7 +226,7 @@
         h('div', { class: 'wc-lh' }, 'On this day in history'),
         otd));
       api.setCrumbs([`${MONTHS[month]} ${x.d}`]);
-      Wiki.onThisDay(date, 'selected').then((r) => {
+      Wiki.onThisDay(date, 'selected', 'en').then((r) => {
         if (t !== token) return;
         const events = (r.selected || []).slice(0, 4);
         otd.replaceChildren(...events.map((e) => {

@@ -37,7 +37,8 @@ E2KParts.media = (A) => {
     for (const it of (await Wiki.mediaList(title)).items || []) {
       // A sound linked as a download is listed a second time under another name ("Medium:…" in German).
       if (!/^File:/.test(it.title)) continue;
-      const caption = (it.caption?.text || '').trim();
+      // ("noicon" is an old setting for sounds, which Wikipedia's page service now gives as a caption.)
+      const caption = (it.caption?.text || '').trim().replace(/^noicon$/i, '');
       if (it.type === 'audio' && it.audio_type === 'spoken') spoken.push({ file: it.title });
       if (it.type === 'image') {
         if (!it.showInGallery || !it.srcset?.length) continue;

@@ -366,21 +366,35 @@ function random() {
 
 // Home's picks for a day while offline: Today's discovery (an article with a picture and a real first paragraph) and
 // the picture for the circle (an article's photo big enough to fill it, since most library pictures are small). Both
-// come from Wikipedia's Featured Articles in the library (src/data/featured.json), as Wikipedia's own Home does
-// online; a library with none of them (a small one, or one in another language: the list is
-// English) uses any article. The same all day, a new pair each day.
+// come from Wikipedia's featured articles in the library (src/data/featured.json, or featured-de.json and so on for the
+// library's language), as Wikipedia's own Home does online; a library with none of them (a small one) uses any article
+// but a list. The same all day, a new pair each day.
 const dailies = new Map();
+const LIST = /^(lists? of|lista (de|do|da|dos|das|dei|degli|delle|di|del)|listas? |liste (des?|der|von|du|d[’'])|anexo:)/i;
 let featuredHere = null;   // the library's featured articles, as entries (a promise)
 // Long lookups pause now and then, so the app stays responsive meanwhile (the startup screen loads through the same
 // process, and in Offline mode Home asks for today's picks as the app starts).
 const breather = () => new Promise((r) => setImmediate(r));
+function featuredList(lang) {
+  if (!PACKS.some((p) => p.lang === lang)) return [];
+  try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'src', 'data', `featured${lang === 'en' ? '' : '-' + lang}.json`), 'utf8')); } catch { return []; }
+}
+// For Today's discovery online, where a Wikipedia's feed has none: a few titles for the day, in the order to try them.
+// The steps through the list are long, so neighbors in it (a series of battles, say) are far apart, and share no factor
+// with its length, so every article comes up before any comes again.
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+function featuredOn(lang, key) {
+  const list = featuredList(lang), n = list.length, day = Math.floor(Date.parse(key + 'T00:00:00Z') / 864e5);
+  if (!n || !Number.isFinite(day)) return [];
+  let step = Math.floor(n * 0.618) || 1;
+  while (gcd(step, n) !== 1) step++;
+  return [0, 1, 2].map((i) => list[(((day + i * 97) * step) % n + n) % n]);
+}
 function featuredInLibrary() {
   if (!featuredHere) {
     featuredHere = (async () => {
       const mine = lib, found = [];
-      let list = [];
-      if (openLang() !== 'en') return found;   // (a name spelled the same in both, such as Berlin, would be all it had)
-      try { list = JSON.parse(fs.readFileSync(path.join(__dirname, 'src', 'data', 'featured.json'), 'utf8')); } catch {}
+      const list = featuredList(openLang());
       for (let i = 0; i < list.length; i++) {
         if (i % 200 === 199) { await breather(); if (lib !== mine) return []; }
         const e = lib.resolve(lib.find('C', toPath(list[i])));
@@ -447,7 +461,7 @@ async function dailyPicks(key) {
   };
   const mine = lib, fa = await featuredInLibrary(), n = lib.titleList().length, pics = hasPictures();
   const pick = fa.length ? () => fa[Math.floor(next() * fa.length)]
-    : () => { const e = follow(lib.entry(lib.titleIdx(Math.floor(next() * n))), true); return e && e.mime === 'text/html' && e.path !== 'index' ? e : null; };
+    : () => { const e = follow(lib.entry(lib.titleIdx(Math.floor(next() * n))), true); return e && e.mime === 'text/html' && e.path !== 'index' && !LIST.test(e.title) ? e : null; };
   let disc = null, pic = null;
   // Today's discovery has a picture when the library has pictures; the center picture needs a library with pictures.
   for (let k = 0; k < 300 && !disc; k++) {
@@ -890,6 +904,7 @@ function setup({ offline = () => false } = {}) {
   ipcMain.handle('library:last-error', () => lastError);
   ipcMain.handle('library:show-error-log', () => { if (fs.existsSync(errorLog())) shell.showItemInFolder(errorLog()); });
   ipcMain.handle('library:daily', async (_e, key) => { try { return await daily(key); } catch { return null; } });
+  ipcMain.handle('library:featured-on', (_e, lang, key) => featuredOn(String(lang), String(key)));
   ipcMain.handle('library:state', () => publicState());
   // Kiwix asks apps to go easy on its catalog (every Kiwix reader uses it), so the Offline Library window reuses what
   // it fetched in the last day instead of asking each time it opens. (Requests are compressed, as Kiwix asks.)

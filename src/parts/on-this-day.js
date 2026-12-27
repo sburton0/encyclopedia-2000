@@ -14,7 +14,9 @@ E2KParts['on-this-day'] = (A) => {
     if (!live(token)) return;
     const cats = [['selected', 'Highlights'], ['events', 'Events'], ['births', 'Births'], ['deaths', 'Deaths'], ['holidays', 'Holidays']]
       .filter(([k]) => (data[k] || []).length);
-    const list = h('div', { class: 'tl' });
+    // (The Italian Wikipedia's has no births or deaths, nor do the highlights saved for offline.)
+    if (!(data.births || []).length) pg.root.querySelector('.band .desc').textContent = 'Events from across history';
+    const list = h('div', { class: 'tl', lang: data.lang });
     const links = cats.map(([k, label], i) => {
       const b = railLink(label, () => show(i));
       b.append(h('span', { class: 'n' }, String(data[k].length)));
@@ -27,7 +29,7 @@ E2KParts['on-this-day'] = (A) => {
         const page = (o.pages || []).find((p) => p.thumbnail) || (o.pages || [])[0];
         const t = page ? page.titles?.normalized || page.title : null;
         // An event without an article (offline, when the library doesn't have it) is plain text.
-        return h(t ? 'button' : 'div', t ? { class: 'tl-item', onclick: () => openArticle(t, linkFrom()) } : { class: 'tl-item nolink', title: data.offline ? 'Not in your offline library' : '' },
+        return h(t ? 'button' : 'div', t ? { class: 'tl-item', onclick: () => openArticle(page.ref, linkFrom()) } : { class: 'tl-item nolink', title: data.offline ? 'Not in your offline library' : '' },
           h('div', { class: 'yr' }, o.year !== undefined ? String(o.year) : '•'),
           h('div', { class: 'tx' }, o.text, t ? h('small', {}, t + ' ›') : null),
           page?.thumbnail ? h('i', { class: 'th', style: bg(page.thumbnail.source) }) : null);

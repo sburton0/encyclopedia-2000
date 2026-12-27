@@ -68,11 +68,13 @@ E2KParts['home'] = (A) => {
       if (!live(token)) return true;
       discHead.textContent = 'From your downloaded articles';
       setDiscPicture(sum?.thumbnail?.source || e.thumb);
-      discTitle.textContent = e.title;
+      const t = E2KLang.show(e.title);
+      discTitle.textContent = t;
+      discTitle.lang = discText.lang = E2KLang.of(e.title);
       discText.textContent = sum?.extract || e.desc || '';
       discMore.textContent = 'Read it ›';
       discMore.onclick = discThumb.onclick = () => openArticle(e.title);
-      discThumb.setAttribute('aria-label', `Read about ${e.title}`);
+      discThumb.setAttribute('aria-label', `Read about ${t}`);
       discAll.replaceChildren(icon('download'), list.length === 1 ? 'Your downloaded article ›' : `All ${list.length} downloaded articles ›`);
       discAll.hidden = false;
       return true;
@@ -83,6 +85,7 @@ E2KParts['home'] = (A) => {
       const img = d.image || {};
       dial.style.cssText = bg(img.fromLibrary ? img.thumbnail.source : sized(img.thumbnail?.source, img.image?.source, img.image?.width || 0, 500));
       dialCap.textContent = strip(img.description?.text) || strip(img.title) || '';
+      dialCap.lang = img.description?.lang || (img.fromLibrary ? d.lang : 'en');
       // Offline, the circle shows a picture from an article in the library, and opens that article.
       if (img.fromLibrary) {
         dialHd.textContent = 'FROM YOUR OFFLINE LIBRARY';
@@ -97,8 +100,9 @@ E2KParts['home'] = (A) => {
         const t = tfa.titles?.normalized || tfa.title;
         setDiscPicture(tfa.thumbnail?.source);
         discTitle.textContent = t;
+        discTitle.lang = discText.lang = E2KLang.of(tfa.ref);
         discText.textContent = tfa.extract || '';
-        discMore.onclick = discThumb.onclick = () => openArticle(tfa.ref || t);
+        discMore.onclick = discThumb.onclick = () => openArticle(tfa.ref);
         discThumb.setAttribute('aria-label', `Read about ${t}`);
       } else if (d.offline && A.libMissing) {
         discTitle.textContent = 'Your offline library can’t be found.';
@@ -119,10 +123,11 @@ E2KParts['home'] = (A) => {
       // others are plain text.
       let events = d.onthisday || [];
       if (d.offline) events = [...events.filter((o) => o.pages.length), ...events.filter((o) => !o.pages.length)].slice(0, 6).sort((a, b) => b.year - a.year);
+      almList.lang = d.lang || 'en';
       almList.replaceChildren(...events.slice(0, 6).map((o) => {
         const page = (o.pages || [])[0];
         if (!page && d.offline) return h('div', { class: 'ev nolink', title: 'Not in your offline library' }, h('b', {}, String(o.year)), h('div', {}, o.text));
-        return h('button', { class: 'ev', title: page ? page.titles?.normalized : '', onclick: () => (page ? openArticle(page.titles?.normalized || page.title) : go('onthisday')) },
+        return h('button', { class: 'ev', title: page ? page.titles?.normalized : '', onclick: () => (page ? openArticle(page.ref) : go('onthisday')) },
           h('b', {}, String(o.year)), h('div', {}, o.text));
       }));
       setIdle(d.offline ? (isOffline() ? 'Offline mode' : 'Offline') : 'Ready');

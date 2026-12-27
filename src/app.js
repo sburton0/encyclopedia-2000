@@ -502,9 +502,10 @@
   // Today's feed, kept for the day: Wikipedia's, or the offline library's picks when offline (kept apart, so going
   // offline doesn't show Wikipedia's pictures, which Offline mode can't load).
   async function todayFeed() {
-    const key = new Date().toDateString() + (isOffline() || !Wiki.connected() ? ' offline' : '');
+    const key = new Date().toDateString() + ' ' + E2KLang.chosen() + (isOffline() || !Wiki.connected() ? ' offline' : '');
     if (feedCache && feedCache.key === key) return feedCache.data;
     const data = await Wiki.featured(new Date());
+    if (!data.offline && !data.tfa) data.tfa = await Wiki.discovery(new Date(), data.lang);
     feedCache = { key, data };
     return data;
   }
@@ -637,6 +638,25 @@
       '.shortdescription', '.portalbox', '.metadata', '.mw-kartographer-maplink', '.ext-phonos',
     ].join(',')).forEach((n) => n.remove());
 
+    // "[citation needed]" and the like, which only English's are marked as not for printing ("[carece de fontes]").
+    if (lang !== 'en') body.querySelectorAll('sup').forEach((s) => { if (/^\s*\[[^\]\d][^\]]*\]\s*[?!]?\s*$/.test(s.textContent)) s.remove(); });
+    // Parentheses in the introduction that held only what was taken out above, such as a "listen" button.
+    body.querySelectorAll('p').forEach((p) => {
+      if (!inLead(p) || !/\(\s*\)/.test(p.textContent)) return;
+      const texts = [], walk = doc.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) if (walk.currentNode.nodeValue) texts.push(walk.currentNode);
+      texts.forEach((n, i) => {
+        n.nodeValue = n.nodeValue.replace(/\s\(\s*\)/g, '');
+        if (!/(^|\s)\(\s*$/.test(n.nodeValue)) return;
+        let j = i + 1;
+        while (texts[j] && !texts[j].nodeValue.trim()) j++;
+        if (!texts[j] || !/^\s*\)/.test(texts[j].nodeValue)) return;
+        n.nodeValue = n.nodeValue.replace(/\s*\(\s*$/, '');
+        for (let k = i + 1; k < j; k++) texts[k].nodeValue = '';
+        texts[j].nodeValue = texts[j].nodeValue.replace(/^\s*\)/, '');
+      });
+    });
+
     body.querySelectorAll('h2').forEach((h2) => {
       if (RULES.DROP.test(h2.textContent.trim())) (h2.closest('section') || h2).remove();
     });
@@ -735,6 +755,17 @@
       } else if (!href.startsWith('#')) {
         a.replaceWith(...a.childNodes);
       }
+    });
+
+    // A map with its labels placed over it (Portuguese Brasil's states) keeps its own size, since the labels are placed by
+    // it, on a line of its own; in a narrow window it scrolls by itself.
+    body.querySelectorAll('div.floatright, div.floatleft').forEach((m) => {
+      if (m.style.position !== 'relative' || !(parseInt(m.style.width, 10) > 280) || ![...m.children].some((c) => c.style.position === 'absolute')) return;
+      m.classList.remove('floatright', 'floatleft');
+      m.classList.add('lmap');
+      const box = slot('div', 'lmapbox', {});
+      m.replaceWith(box);
+      box.append(m);
     });
 
     // Pictures without a description are named for screen readers by their caption, or else their file's name (so a

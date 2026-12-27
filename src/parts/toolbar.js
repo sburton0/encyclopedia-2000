@@ -33,7 +33,7 @@ E2KParts['toolbar'] = (A) => {
     gallery: () => go('gallery'),
     onthisday: () => go('onthisday'),
     random: () => go('random'),
-    featured: () => todayFeed().then((d) => d.tfa && openArticle(d.tfa.titles?.normalized || d.tfa.title)).catch(() => setIdle('Couldn’t load today’s featured article')),
+    featured: () => todayFeed().then((d) => d.tfa && openArticle(d.tfa.ref)).catch(() => setIdle('Couldn’t load today’s featured article')),
     fav: A.toggleFav,
     donate: () => A.donate(),
     feedback: () => A.feedback(),

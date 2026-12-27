@@ -1,6 +1,6 @@
 // The Wikipedia language (0.7): the status bar's EN menu, and the small label by an article's title when it's in another
 // language than the one chosen. The same choice is in Options › Reading. It changes what comes from Wikipedia (search,
-// Browse, random articles); menus and buttons stay in English, and an article already saved keeps its own language.
+// Browse, random articles, Home, Media, the Timeline); menus and buttons stay in English, and an article already saved keeps its own language.
 window.E2KParts = window.E2KParts || {};
 E2KParts['language'] = (A) => {
   'use strict';
@@ -20,7 +20,7 @@ E2KParts['language'] = (A) => {
     markLanguage();
     const changed = shown !== null && shown !== now;
     shown = now;
-    if (changed && /^(search\/|explore$)/.test(A.nav.stack[A.nav.idx] || '')) setTimeout(() => reload(), 0);
+    if (changed && /^(home$|search\/|explore$|gallery$|gallery\/video$|onthisday$)/.test(A.nav.stack[A.nav.idx] || '')) setTimeout(() => reload(), 0);
   }
   // The label by the title of the article on screen.
   function markLanguage() {
